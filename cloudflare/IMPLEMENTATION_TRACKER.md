@@ -23,7 +23,8 @@
 - [!] Execute the scanner in this working environment — blocked because the repository could not be cloned (network DNS unavailable); the script is committed but its findings have not been generated.
 - [ ] Run the scanner in a network-enabled checkout and review false positives/false negatives.
 - [x] Map all 28 route modules to their mount paths, authentication boundaries, rate limits and direct dependency families in `cloudflare/ROUTE_MOUNT_MAP.md`.
-- [~] Trace each route through its direct service imports to concrete database repositories and provider transport calls.
+- [x] Map each route's direct service, DB, provider and runtime imports and propose repository-domain boundaries in `cloudflare/ROUTE_SERVICE_DEPENDENCY_MAP.md`.
+- [~] Trace service internals to concrete query/transaction sites and transitive Node dependencies.
 - [x] Enumerate all 44 provider registrations, adapter classes and shared transport runtime assumptions in `cloudflare/PROVIDER_TRANSPORT_INVENTORY.md`.
 - [~] Complete provider-by-provider request/response/streaming/capability/validation fixtures and transitive Node dependency audit.
 - [~] Audit all 33 migration modules for SQL features, schema changes and data effects; first-pass inventory is documented in `cloudflare/MIGRATION_INVENTORY.md`.
@@ -31,11 +32,12 @@
 - [x] Review all 32 incremental migration modules and document schema changes, backfills, data-only updates, indexes and rollback hazards.
 - [x] Extract the full baseline column definitions, defaults and table constraints for all 17 tables into `cloudflare/BASELINE_SCHEMA.md`.
 - [x] Record all 12 baseline indexes and declared foreign-key relationships in the schema manifest.
-- [~] Inventory baseline catalog/quirk seed identities, upsert behavior and data updates; the large seed block still needs semantic extraction.
-- [ ] Map every dashboard screen to its API dependencies.
+- [x] Audit baseline catalog seed and 25 model-catalog stages, embedding/media seed rules, quirk selector ownership, fallback ordering, unified-key generation and default-profile bootstrap in `cloudflare/BASELINE_SEED_AUDIT.md`.
+- [~] Extract exact model seed/catalog stage row counts and identities into a versioned catalog manifest; compare current catalog sync data with baseline history.
+- [~] Map React Router screens and page-level literal API paths in `cloudflare/DASHBOARD_SCREEN_MAP.md`; shared hooks, dialogs and indirect requests remain to be scanned.
 - [ ] Confirm hosted scope and explicitly classify local-only features.
 
-**Small checklist status:** IN PROGRESS — scanner created; execution blocked in this environment; remaining inventories open.
+**Small checklist status:** IN PROGRESS — baseline migration/schema/seed behavior, route mounts, direct service dependencies, provider registrations, middleware lifecycle and first-pass dashboard screen/API map are documented. Transitive service/repository tracing, full shared-client API discovery, provider fixtures, catalog identity extraction, scanner execution and hosted-scope classification remain open.
 
 ## Main objective 2 — Build the Cloudflare runtime shell and preserve the original GUI
 
@@ -251,17 +253,17 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 ## Current execution pointer
 
 **Current main objective:** Main objective 1 — establish the baseline and full migration inventory.
-**Current small checklist:** 1.2 — automated and feature-level inventory. The 33-module migration inventory, 17-table baseline schema manifest, 28-route mount/dependency-family map, dashboard first-pass map, 44-provider transport inventory and middleware/process-lifecycle audit are committed. Remaining work is baseline seed semantics, transitive route→service→repository tracing, provider-by-provider protocol/capability fixtures, shared dashboard hook/dialog API mapping and hosted-scope classification. Storage remains a separate open decision pending D1/DO runtime evidence.
+**Current small checklist:** 1.2 — automated and feature-level inventory. The 33-module migration inventory, 17-table baseline schema manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, dashboard first-pass map, 44-provider transport inventory and middleware/process-lifecycle audit are committed. Remaining work is exact catalog identity extraction, transitive repository tracing, provider fixtures, shared dashboard API discovery and hosted-scope classification. Storage remains a separate open decision pending D1/DO runtime evidence.
 **Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 33 original migration modules enumerated and the 32 incremental modules first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
-**Next task:** finish baseline seed/data-effect extraction, then trace route imports to concrete repositories/providers. Complete shared dashboard hook/dialog endpoint discovery and provider-specific fixtures. Worker middleware/runtime tests and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
+**Next task:** extract exact catalog identities and current catalog-sync behavior, then trace the highest-fan-in service cluster (router, provider quota, rate limit, custom endpoint, model state and request history) to concrete persistence operations. Complete shared dashboard API discovery and provider fixtures. Worker middleware/runtime tests and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
 **No production deployment has been attempted.**
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 23/144 checklist items (16.0%).
-- **In progress:** 10.
-- **Not started:** 109.
+- **Completed:** 25/146 checklist items (17.1%).
+- **In progress:** 11.
+- **Not started:** 108.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
