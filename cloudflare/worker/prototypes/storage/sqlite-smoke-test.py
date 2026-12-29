@@ -121,7 +121,7 @@ class StorageSqlSemanticsTests(unittest.TestCase):
             ],
         )
         rows = self.db.execute("""
-          SELECT p.model_alias AS id, 'model' AS object, p.name AS owned_by
+          SELECT p.model_alias AS id, 'model' AS object, 0 AS created, p.name AS owned_by
           FROM providers p
           WHERE p.enabled = 1
             AND p.id = (
@@ -132,8 +132,8 @@ class StorageSqlSemanticsTests(unittest.TestCase):
           ORDER BY p.priority ASC, p.id ASC
         """).fetchall()
         self.assertEqual(rows, [
-            ("shared-model", "model", "Primary Provider"),
-            ("other-model", "model", "Other Provider"),
+            ("shared-model", "model", 0, "Primary Provider"),
+            ("other-model", "model", 0, "Other Provider"),
         ])
 
 
