@@ -54,6 +54,9 @@ export function normalizeHostedProviderBaseUrl(value: string): string {
   if (url.username || url.password) {
     throw new ProviderTransportError("Provider base URL must not contain embedded credentials", "invalid_endpoint");
   }
+  if (url.search || url.hash) {
+    throw new ProviderTransportError("Provider base URL must not contain a query string or fragment", "invalid_endpoint");
+  }
   if (url.port && url.port !== "443") {
     throw new ProviderTransportError("Hosted provider endpoints must use the standard HTTPS port", "invalid_endpoint");
   }
