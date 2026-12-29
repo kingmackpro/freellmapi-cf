@@ -1,0 +1,14 @@
+name = "freellmapi-cloud"
+main = "src/index.ts"
+compatibility_date = "2026-12-29"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "freellmapi-cloud"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[observability]
+enabled = true
