@@ -22,12 +22,15 @@
 - [x] Add the first-pass scanner at `cloudflare/scripts/audit-runtime.mjs`.
 - [!] Execute the scanner in this working environment — blocked because the repository could not be cloned (network DNS unavailable); the script is committed but its findings have not been generated.
 - [ ] Run the scanner in a network-enabled checkout and review false positives/false negatives.
-- [ ] Produce a route → service → repository dependency map.
+- [x] Map all 28 route modules to their mount paths, authentication boundaries, rate limits and direct dependency families in `cloudflare/ROUTE_MOUNT_MAP.md`.
+- [~] Trace each route through its direct service imports to concrete database repositories and provider transport calls.
 - [ ] Produce a provider transport/capability inventory.
 - [~] Audit all 33 migration modules for SQL features, schema changes and data effects; first-pass inventory is documented in `cloudflare/MIGRATION_INVENTORY.md`.
 - [x] Confirm the actual migration count and authoritative order: one legacy baseline plus 32 incremental modules from `DEFAULT_MIGRATIONS`.
 - [x] Review all 32 incremental migration modules and document schema changes, backfills, data-only updates, indexes and rollback hazards.
-- [~] Extract the full baseline table columns, constraints, foreign keys, defaults and catalog seed behavior into a schema manifest.
+- [x] Extract the full baseline column definitions, defaults and table constraints for all 17 tables into `cloudflare/BASELINE_SCHEMA.md`.
+- [x] Record all 12 baseline indexes and declared foreign-key relationships in the schema manifest.
+- [~] Inventory baseline catalog/quirk seed identities, upsert behavior and data updates; the large seed block still needs semantic extraction.
 - [ ] Map every dashboard screen to its API dependencies.
 - [ ] Confirm hosted scope and explicitly classify local-only features.
 
@@ -246,8 +249,8 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 ## Current execution pointer
 
 **Current main objective:** Main objective 3 — decide and implement persistent storage.
-**Current small checklist:** 1.2 — automated and feature-level inventory. The actual 33-module migration inventory is documented; the remaining audit work is full baseline column/constraint/seed extraction, then route/service/repository, provider, dashboard and hosted-scope inventories. The storage decision remains open and is not being forced without D1/DO runtime evidence.
+**Current small checklist:** 1.2 — automated and feature-level inventory. The 33-module migration inventory, 17-table baseline schema manifest and 28-route mount/dependency-family map are committed. Remaining work is baseline seed semantics, transitive route→service→repository tracing, provider transport/capability inventory, dashboard screen/API mapping and hosted-scope classification. Storage remains a separate open decision pending D1/DO runtime evidence.
 **Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 33 original migration modules enumerated and the 32 incremental modules first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
-**Next task:** finish extracting the original baseline schema and seed behavior into a machine-readable manifest. Then continue the route/service/repository and provider inventories. Return to storage runtime validation when a network-enabled local checkout is available; do not choose D1 vs Durable Objects from SQL-only evidence. GitHub Actions remains deferred as requested.
+**Next task:** finish the baseline seed/data-effect inventory, then trace route imports to repositories and providers. Continue with provider transport/capability and dashboard endpoint inventories before returning to the storage runtime decision gate. GitHub Actions remains deferred as requested.
 **No production deployment has been attempted.**
