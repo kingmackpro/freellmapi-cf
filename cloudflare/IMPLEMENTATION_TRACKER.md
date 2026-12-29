@@ -33,15 +33,16 @@
 - [x] Specify atomic repository contracts for request analytics, quota observations, key capacity, cooldowns, model retirement and catalog snapshots.
 - [x] Document D1 versus Durable Object responsibilities and the unvalidated hybrid candidate without prematurely selecting a primary database.
 - [x] Record exact runtime/concurrency/query validation gates for the next storage architecture test.
-- [x] Enumerate all 44 provider registrations, adapter classes and shared transport runtime assumptions in `cloudflare/PROVIDER_TRANSPORT_INVENTORY.md`.
-- [~] Complete provider-by-provider request/response/streaming/capability/validation fixtures and transitive Node dependency audit.
-- [~] Audit all 33 migration modules for SQL features, schema changes and data effects; first-pass inventory is documented in `cloudflare/MIGRATION_INVENTORY.md`.
-- [x] Confirm the actual migration count and authoritative order: one legacy baseline plus 32 incremental modules from `DEFAULT_MIGRATIONS`.
-- [x] Review all 32 incremental migration modules and document schema changes, backfills, data-only updates, indexes and rollback hazards.
+- [x] Refresh provider registry source count (83 registration call sites) and record that the prior 44-entry list is a historical subset; effective unique platform mapping remains open.
+- [x] Audit shared provider base, proxy, URL guard, OpenAI-compatible transport, request context and attempt-trace runtime boundaries in `cloudflare/PROVIDER_TRANSPORT_RUNTIME_AUDIT.md`.
+- [~] Complete provider-by-provider request/response/streaming/capability/validation fixtures and effective platform-to-adapter mapping.
+- [x] Audit all 67 registered migration modules (one baseline + 66 incremental) for first-pass SQL/schema/data effects; refresh the inventory and flag the imported-but-unregistered `20261028_000001_custom_media_endpoint_identity.ts` module in `cloudflare/MIGRATION_INVENTORY.md`.
+- [x] Confirm the current registry count and authoritative order: one legacy baseline plus 66 incremental modules from `DEFAULT_MIGRATIONS` (67 registered total; one additional imported module is not registered).
+- [x] Review all 66 registered incremental migration modules and document schema changes, backfills, data-only updates, triggers, indexes and rollback hazards.
 - [x] Extract the full baseline column definitions, defaults and table constraints for all 17 tables into `cloudflare/BASELINE_SCHEMA.md`.
 - [x] Record all 12 baseline indexes and declared foreign-key relationships in the schema manifest.
 - [x] Audit baseline catalog seed and 25 model-catalog stages, embedding/media seed rules, quirk selector ownership, fallback ordering, unified-key generation and default-profile bootstrap in `cloudflare/BASELINE_SEED_AUDIT.md`.
-- [~] Extract exact model seed/catalog stage row counts and identities into a versioned catalog manifest; compare current catalog sync data with baseline history.
+- [x] Extract exact historical baseline chat/embedding seed identities and all 25 model migration stages into `cloudflare/catalog/baseline-catalog-manifest.json`; compare the baseline with the current signed catalog-sync contract.
 - [x] Audit current signed catalog synchronization, Ed25519 trust boundary, catalog families, ownership/override rules, optional snapshot semantics and scheduled execution in `cloudflare/CATALOG_SYNC_PORT_SPEC.md`.
 - [x] Map React Router screens and page-level literal API paths in `cloudflare/DASHBOARD_SCREEN_MAP.md`.
 - [x] Map AuthGate, settings dialog, provider-key dialogs, backup flows, client profiles, premium and Playground conversation APIs in `cloudflare/DASHBOARD_SHARED_API_MAP.md`.
@@ -266,16 +267,16 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 ## Current execution pointer
 
 **Current main objective:** Main objective 1 — establish the baseline and full migration inventory.
-**Current small checklist:** 1.2 — automated and feature-level inventory. The 33-module migration inventory, 17-table baseline schema manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, detailed routing/persistence runtime audit, dashboard first-pass map, 44-provider transport inventory and middleware/process-lifecycle audit are committed. Remaining work is exact catalog identity extraction, transitive provider transport tracing, provider fixtures, remaining shared-component API discovery and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
+**Current small checklist:** 1.2 — automated and feature-level inventory. The 67-entry registered migration inventory (plus one imported-but-unregistered migration candidate), 17-table baseline schema manifest, machine-readable historical catalog manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, detailed routing/persistence runtime audit, dashboard first-pass map, refreshed provider registration count and provider transport runtime audit are committed. Remaining work includes effective provider platform mapping, provider fixtures, transitive dependency completion, remaining shared-component API discovery and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
 **Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 33 original migration modules enumerated and the 32 incremental modules first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
-**Next task:** extract exact catalog seed identities and model-stage effects into machine-readable data, then finish transitive provider transport and shared dashboard API tracing. Routing/persistence transaction boundaries are now documented in `cloudflare/ROUTING_RUNTIME_PERSISTENCE_AUDIT.md`. Finish shared dashboard API discovery and hosted-scope classification. Worker middleware/runtime tests and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
+**Next task:** finish effective provider platform mapping and provider fixtures, then complete shared dashboard component/API discovery. The historical catalog manifest is committed, and the source registry count has been refreshed to 67 registered migrations plus one imported-but-unregistered candidate. Routing/persistence and provider transport runtime boundaries are documented in their audit files. Finish shared dashboard API discovery and hosted-scope classification. Worker middleware/runtime tests and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
 **No production deployment has been attempted.**
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 38/159 checklist items (23.9%).
-- **In progress:** 12.
+- **Completed:** 40/159 checklist items (25.2%).
+- **In progress:** 10.
 - **Not started:** 107.
 - **Blocked:** 1.
 - **Decision needed:** 1.
