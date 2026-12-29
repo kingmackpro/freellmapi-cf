@@ -37,6 +37,10 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+      - name: Smoke-test existing Worker storage SQL semantics
+        run: python3 cloudflare/worker/prototypes/storage/sqlite-smoke-test.py
+      - name: Smoke-test the real Worker D1 migration chain
+        run: python3 cloudflare/scripts/test-worker-d1-migrations.py
       - name: Install monorepo dependencies
         run: npm ci
       - name: Install isolated Worker package dependencies
