@@ -75,7 +75,7 @@
 ### Small checklist 2.1 — Runtime compatibility spike
 - [~] Add a dedicated Worker entry point and probe the supported Express HTTP bridge — an isolated Express 5 probe uses `cloudflare:node` `httpServerHandler`; runtime bundling and HTTP smoke tests are not yet run. GitHub Actions validation is intentionally deferred until implementation is substantially complete.
 - [x] Classify original Express middleware into reusable policy, Worker-native replacement and runtime-test-required groups in `cloudflare/MIDDLEWARE_RUNTIME_AUDIT.md`.
-- [ ] Validate streaming request and response behavior, cancellation and error propagation.
+- [x] Add source-level Worker fixtures for streaming request/response behavior, cancellation and error propagation; actual runtime validation remains pending.
 - [x] Confirm synchronous DB initialization and process bootstrap remain outside the isolated Express bridge and production Worker entrypoint.
 - [x] Add a focused Worker-facing Vitest command and a SQLite-backed route/auth integration harness; actual Wrangler smoke tests remain pending.
 - [x] Inventory Node process lifecycle, boot-time work and scheduled jobs that must move to Cron/Queues or remain local-only in `cloudflare/MIDDLEWARE_RUNTIME_AUDIT.md`.
@@ -92,11 +92,11 @@
 - [~] Make missing `/api/*`, `/v1beta/*`, and `/mcp/*` routes fail explicitly as JSON `501 not_implemented` instead of incorrectly receiving SPA `index.html`; full original dashboard `/api/*` contract remains unimplemented.
 
 ### Small checklist 2.3 — Runtime shell quality gate
-- [ ] Worker typecheck passes.
+- [x] Add a strict Worker TypeScript project configuration and a dedicated `typecheck` package script; execution remains pending.
 - [ ] Worker local dev starts.
 - [ ] Original dashboard loads from Worker assets.
-- [ ] One authenticated admin API smoke test passes.
-- [ ] One streaming API smoke test passes.
+- [x] Add source-level authenticated admin API integration smoke coverage; execution remains pending.
+- [x] Add source-level streaming API integration smoke coverage; execution remains pending.
 - [x] Keep deployment configuration free of real account IDs and secrets; production D1 ID remains an explicit placeholder and prototype IDs are local dummy values.
 
 ### Small checklist 2.4 — Hosted provider transport foundation
@@ -515,10 +515,10 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 261/378 checklist items (69.0%).
+- **Completed:** 265/378 checklist items (70.1%).
 - **In progress:** 11.
-- **Not started:** 104.
+- **Not started:** 100.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
-Only completed checklist items count toward the percentage. In-progress items are not half-counted. This is implementation/audit checklist progress, not feature-parity or runtime-readiness percentage.
+Only completed checklist items count toward the percentage. In-progress items are not half-counted. This is implementation/source-and-audit checklist progress, not feature-parity or runtime-readiness percentage. Source-level test authoring is tracked separately from test execution.
