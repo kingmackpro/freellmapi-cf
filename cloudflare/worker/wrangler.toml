@@ -20,4 +20,4 @@ enabled = true
 directory = "../../client/dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/health", "/admin/*", "/api/*", "/v1/*", "/v1beta/*", "/mcp/*"]
+run_worker_first = ["/health", "/admin/*", "/api", "/api/*", "/v1", "/v1/*", "/v1beta", "/v1beta/*", "/mcp", "/mcp/*"]
