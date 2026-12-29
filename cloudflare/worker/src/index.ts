@@ -519,6 +519,62 @@ async function getModel(env: Env, modelId: string): Promise<Response> {
   return model ? json(model) : error(`Model '${modelId}' not found`, 404, "model_not_found");
 }
 
+/**
+ * OpenAI-compatible embeddings for configured providers that expose /embeddings.
+ * The Worker preserves provider response bodies/headers and rewrites only the
+ * public model alias. Native embedding protocols are handled separately.
+ */
+async function createEmbeddings(request: Request, env: Env): Promise<Response> {
+  if (!(await requireClient(request, env))) {
+    return error("Invalid or missing API key", 401, "authentication_error");
+  }
+  let body: Record<string, unknown>;
+  try { body = await request.json() as Record<string, unknown>; }
+  catch { return error("Request body must be valid JSON"); }
+  if (typeof body.model !== "string" || !body.model.trim()) return error("The model field is required");
+  const input = body.input;
+  if (!(typeof input === "string" || (Array.isArray(input) && input.length > 0))) {
+    return error("The input field must be a string or a non-empty array");
+  }
+  if (Array.isArray(input) && input.some((item) =>
+    !(typeof item === "string" || (Array.isArray(item) && item.every(Number.isInteger)))
+  )) {
+    return error("Embedding input arrays must contain strings or token arrays");
+  }
+
+  const { results } = await env.DB.prepare(
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority FROM providers WHERE enabled = 1 AND model_alias = ? ORDER BY priority ASC, id ASC",
+  ).bind(body.model).all<ProviderRow & { model_alias: string }>();
+  if (!results.length) return error(`Model '${body.model}' is not configured`, 404, "model_not_found");
+
+  const failures: string[] = [];
+  for (const provider of results) {
+    try {
+      const apiKey = await decryptSecret(env, provider.api_key_enc);
+      const url = `${normalizeBaseUrl(provider.base_url)}/embeddings`;
+      const upstreamBody = buildOpenAICompatibleRequest(body, provider.model);
+      const upstream = await fetchProviderWithHeaderTimeout(url, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${apiKey}`,
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: JSON.stringify(upstreamBody),
+        signal: request.signal,
+      }, 30_000);
+      if (upstream.ok || !shouldFallbackToNextProvider(upstream.status)) {
+        return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
+      }
+      const detail = (await upstream.text()).slice(0, 500);
+      failures.push(provider.name + ": HTTP " + upstream.status + " " + detail);
+    } catch (cause) {
+      failures.push(`${provider.name}: ${cause instanceof Error ? cause.message : "request failed"}`);
+    }
+  }
+  return json({ error: { message: "All configured embedding providers failed", type: "upstream_error", details: failures } }, 502);
+}
+
 async function chatCompletions(request: Request, env: Env): Promise<Response> {
   if (!(await requireClient(request, env))) {
     return error("Invalid or missing API key", 401, "authentication_error");
@@ -783,6 +839,9 @@ export default {
     }
     if (url.pathname === "/v1/chat/completions" && request.method === "POST") {
       return chatCompletions(request, env);
+    }
+    if (url.pathname === "/v1/embeddings" && request.method === "POST") {
+      return createEmbeddings(request, env);
     }
     if (url.pathname.startsWith("/admin/")) return adminRoute(request, env, url);
 
