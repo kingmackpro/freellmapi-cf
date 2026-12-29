@@ -6,11 +6,7 @@
 
 ## Registry size and adapter families
 
-The current provider registry has **44 registrations**, including the dynamic `custom` placeholder:
-- 43 fixed platform registrations.
-- 1 `custom` placeholder whose concrete OpenAI-compatible adapter is created per API-key row using its configured base URL.
-- 34 registrations use `OpenAICompatProvider` directly (33 fixed platform registrations plus `custom`).
-- 10 registrations use dedicated classes: Google, Cohere, Cloudflare, AI Horde, Sail, Zhipu, Pollinations, ModelScope, ElectronHub and Experiential. Some dedicated classes inherit from OpenAICompatProvider and override behavior.
+The first-pass provider table below records a historical 44-registration snapshot and is no longer a complete description of the current source. A fresh source read on 2026-12-29 found **83 `register(...)` call sites** in `server/src/providers/index.ts`. This is a call-site count, not a verified count of unique effective platform IDs: the runtime registry is a `Map<Platform, BaseProvider>`, and several adapter classes define their platform internally or are parameterized at construction. The effective platform-to-adapter manifest remains a validation task. The current registry imports a much broader family of dedicated adapters for search, decision, speech, transcription, voice, image, specialist and gateway APIs. Do not use the historical 44-row table as the complete provider scope for the Cloudflare port.
 
 ### Registered platforms
 
@@ -152,8 +148,9 @@ The normal no-proxy path uses standard `fetch()`, but the proxy-enabled paths ar
 
 ## Source review notes
 
-- The 44 registrations were enumerated from `providers/index.ts`.
+- The historical 44-registration list was enumerated from an earlier `providers/index.ts` snapshot; the latest source has 83 registration call sites, so the old list is retained only as a historical subset pending effective-map extraction.
 - The shared base contract and OpenAI-compatible adapter were inspected.
 - All 10 dedicated adapter module entry points were inspected for inheritance and overridden operations.
-- `lib/proxy.ts` was inspected for Node built-ins, proxy agents, SOCKS socket fallback, AsyncLocalStorage and process-global dispatcher assumptions.
+- `lib/proxy.ts` and `lib/url-guard.ts` were inspected in detail for Node built-ins, proxy agents, SOCKS socket fallback, DNS resolution/SSRF boundaries, AsyncLocalStorage and process-global dispatcher assumptions.
+- Detailed findings and Worker transport boundaries are recorded in `cloudflare/PROVIDER_TRANSPORT_RUNTIME_AUDIT.md`.
 - Runtime execution and Worker typecheck have not been performed in this environment.
