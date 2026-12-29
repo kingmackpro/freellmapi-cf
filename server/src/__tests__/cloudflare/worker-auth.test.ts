@@ -336,7 +336,7 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
       '',
       'data: [DONE]',
       '',
-    ].join('\\n');
+    ].join('\n');
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(sse, {
       headers: { 'content-type': 'text/event-stream' },
     }));
