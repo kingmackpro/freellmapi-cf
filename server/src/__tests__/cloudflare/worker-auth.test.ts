@@ -327,6 +327,30 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(await response.text()).toBe(upstreamBody);
   });
 
+  it('translates legacy Completions SSE events into text_completion chunks', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Legacy Streaming Provider', 'legacy-stream', 'vendor/legacy-stream', 10);
+    const clientKey = await createClientKey(adminToken);
+    const sse = [
+      'data: {"id":"chat-stream","object":"chat.completion.chunk","created":1,"model":"vendor/legacy-stream","choices":[{"index":0,"delta":{"content":"streamed"},"finish_reason":null}]}',
+      '',
+      'data: [DONE]',
+      '',
+    ].join('\\n');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(sse, {
+      headers: { 'content-type': 'text/event-stream' },
+    }));
+    const response = await call('/v1/completions', 'POST', {
+      model: 'legacy-stream', prompt: 'stream this', stream: true,
+    }, clientKey, env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/event-stream');
+    const text = await response.text();
+    expect(text).toContain('"object":"text_completion"');
+    expect(text).toContain('"text":"streamed"');
+    expect(text).toContain('data: [DONE]');
+  });
+
   it('serves legacy /v1/completions through the configured chat provider', async () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'Legacy Completion Provider', 'legacy-model', 'vendor/legacy-model', 10);
@@ -361,6 +385,29 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
       max_tokens: 40,
       temperature: 0.2,
     });
+  });
+
+  it('applies the shared provider cooldown to embeddings as well as chat', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Limited Embeddings', 'embed-cooldown', 'vendor/embed-a', 10);
+    await addProvider(adminToken, 'Backup Embeddings', 'embed-cooldown', 'vendor/embed-b', 20);
+    const clientKey = await createClientKey(adminToken);
+    const successBody = JSON.stringify({ object: 'list', data: [] });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('{"retry_after":90}', { status: 429, headers: { 'content-type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(successBody, { headers: { 'content-type': 'application/json' } }));
+    const first = await call('/v1/embeddings', 'POST', {
+      model: 'embed-cooldown', input: 'first',
+    }, clientKey, env);
+    expect(first.status).toBe(200);
+    fetchSpy.mockReset();
+    fetchSpy.mockResolvedValueOnce(new Response(successBody, { headers: { 'content-type': 'application/json' } }));
+    const second = await call('/v1/embeddings', 'POST', {
+      model: 'embed-cooldown', input: 'second',
+    }, clientKey, env);
+    expect(second.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).model).toBe('vendor/embed-b');
   });
 
   it('routes OpenAI-compatible embeddings and preserves dimensions/encoding options', async () => {
