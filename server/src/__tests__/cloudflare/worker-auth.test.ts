@@ -429,14 +429,20 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
   });
 
   it('requires Anthropic version and rejects missing client credentials', async () => {
+    const adminToken = await setup();
+    const clientKey = await createClientKey(adminToken);
     const missingVersion = await worker.fetch(new Request('https://worker.test/v1/messages', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': 'invalid' },
+      headers: { 'content-type': 'application/json', 'x-api-key': clientKey },
       body: JSON.stringify({ model: 'm', max_tokens: 20, messages: [{ role: 'user', content: 'hi' }] }),
     }), env);
-    expect(missingVersion.status).toBe(401);
-    const validKey = await setup().then(async () => createClientKey('test-admin-token'));
-    void validKey;
+    expect(missingVersion.status).toBe(400);
+    const missingCredential = await worker.fetch(new Request('https://worker.test/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: 'm', max_tokens: 20, messages: [{ role: 'user', content: 'hi' }] }),
+    }), env);
+    expect(missingCredential.status).toBe(401);
   });
 
   it('serves Gemini generateContent using the x-goog-api-key client credential', async () => {
