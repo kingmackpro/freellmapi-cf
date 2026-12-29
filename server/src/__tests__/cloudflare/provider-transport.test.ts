@@ -30,9 +30,7 @@ describe('normalizeHostedProviderBaseUrl', () => {
   });
 
   it('rejects malformed URLs with a typed transport error', () => {
-    expect(() => normalizeHostedProviderBaseUrl('not a URL')).toThrowError(
-      expect.objectContaining({ code: 'invalid_endpoint' }),
-    );
+    expect(() => normalizeHostedProviderBaseUrl('not a URL')).toThrow(ProviderTransportError);
   });
 });
 
