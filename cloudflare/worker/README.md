@@ -186,3 +186,10 @@ providers serve the same public model name, choosing the highest-priority
 enabled provider as the catalog owner. It also implements authenticated
 `GET /v1/models/{model_id}` retrieval. The catalog selection SQL has a matching
 SQLite semantics fixture; this is not a substitute for D1 integration testing.
+
+
+The obsolete `POST /admin/setup` first-run route is disabled with HTTP 410.
+It predated the setup-code gate and would otherwise remain an alternate public
+administrator-claim path. New installations must use `POST /api/auth/setup`
+with the `SETUP_CODE` Worker secret. Existing installations can continue to
+use the legacy login route, which shares the durable login throttle.
