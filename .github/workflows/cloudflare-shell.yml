@@ -30,5 +30,8 @@ jobs:
       - name: Typecheck Cloudflare Worker
         run: npm run typecheck --prefix cloudflare/worker
 
+      - name: Bundle isolated Express HTTP bridge probe
+        run: npx wrangler deploy --dry-run --outdir /tmp/freellmapi-express-spike --config cloudflare/worker/wrangler.express-spike.toml
+
       - name: Verify dashboard build output
         run: test -s client/dist/index.html
