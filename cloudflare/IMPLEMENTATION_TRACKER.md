@@ -26,6 +26,7 @@
 - [x] Map each route's direct service, DB, provider and runtime imports and propose repository-domain boundaries in `cloudflare/ROUTE_SERVICE_DEPENDENCY_MAP.md`.
 - [x] Map persistence and concurrency responsibilities for router, provider quota, rate limits, custom endpoints, model state, idempotency, cache, request logging and DB bootstrap in `cloudflare/CORE_SERVICE_PERSISTENCE_AUDIT.md`.
 - [x] Extract detailed rate-limit windows, provider caps, in-flight leases, cooldown provenance, quota observation transactions and completed-response idempotency semantics in `cloudflare/RATE_LIMIT_QUOTA_SEMANTICS.md`.
+- [x] Confirm current idempotency is completed-response replay only, not in-flight deduplication; record this compatibility constraint explicitly.
 - [~] Trace service internals to concrete query/transaction sites and transitive Node dependencies.
 - [x] Enumerate all 44 provider registrations, adapter classes and shared transport runtime assumptions in `cloudflare/PROVIDER_TRANSPORT_INVENTORY.md`.
 - [~] Complete provider-by-provider request/response/streaming/capability/validation fixtures and transitive Node dependency audit.
@@ -268,7 +269,7 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 32/153 checklist items (20.9%).
+- **Completed:** 33/154 checklist items (21.4%).
 - **In progress:** 12.
 - **Not started:** 107.
 - **Blocked:** 1.
