@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSupportedProviderAdapter, parseProviderAdapterSelection } from "../../../../cloudflare/worker/src/provider-adapter.js";
+import { isCanonicalProviderBaseUrl, isSupportedProviderAdapter, parseProviderAdapterSelection } from "../../../../cloudflare/worker/src/provider-adapter.js";
 
 describe("Worker provider adapter selection", () => {
   it("defaults existing MVP creation to custom OpenAI-compatible", () => {
@@ -26,7 +26,11 @@ describe("Worker provider adapter selection", () => {
     }
   });
 
-  it("does not let a caller claim an unported native platform", () => {
+  it("accepts only the registered OpenAI-compatible native platform batch", () => {
+    for (const platformId of ["groq", "cerebras", "bai", "anyapi", "powertokens", "mistral"]) {
+      expect(parseProviderAdapterSelection({ platformId, adapterType: "openai_compatible" }))
+        .toMatchObject({ ok: true, value: { platformId, adapterType: "openai_compatible" } });
+    }
     expect(parseProviderAdapterSelection({ platformId: "google" }))
       .toMatchObject({ ok: false, code: "unsupported_provider_adapter" });
     expect(parseProviderAdapterSelection({ platformId: null }))
@@ -52,10 +56,20 @@ describe("Worker provider adapter selection", () => {
 });
 
 describe("Worker provider adapter dispatch guard", () => {
-  it("routes only the currently implemented custom OpenAI-compatible adapter", () => {
-    expect(isSupportedProviderAdapter("custom", "openai_compatible")).toBe(true);
+  it("routes only registered OpenAI-compatible platforms", () => {
+    for (const platformId of ["custom", "groq", "cerebras", "bai", "anyapi", "powertokens", "mistral"]) {
+      expect(isSupportedProviderAdapter(platformId, "openai_compatible")).toBe(true);
+    }
     expect(isSupportedProviderAdapter("google", "openai_compatible")).toBe(false);
+    expect(isSupportedProviderAdapter("toString", "openai_compatible")).toBe(false);
     expect(isSupportedProviderAdapter("custom", "google_native")).toBe(false);
     expect(isSupportedProviderAdapter(null, null)).toBe(false);
+  });
+
+  it("requires built-in platforms to use their canonical HTTPS endpoint", () => {
+    expect(isCanonicalProviderBaseUrl("groq", "https://api.groq.com/openai/v1")).toBe(true);
+    expect(isCanonicalProviderBaseUrl("mistral", "https://api.mistral.ai/v1/")).toBe(true);
+    expect(isCanonicalProviderBaseUrl("groq", "https://attacker.example/v1")).toBe(false);
+    expect(isCanonicalProviderBaseUrl("custom", "https://custom.example/v1")).toBe(true);
   });
 });
