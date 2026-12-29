@@ -16,19 +16,24 @@ The original server treats the bundled migrations as a minimum baseline, then ap
 - The exact response bytes are verified with Ed25519 against a pinned public key (or an explicitly configured self-hosted catalog key) before JSON parsing.
 - Missing/invalid signature, invalid JSON, invalid shape or a fetch error causes the document to be rejected and an error status recorded.
 - Catalog versions older than `MIN_CATALOG_VERSION` are skipped to prevent a monthly snapshot from rolling back newer bundled migrations.
-- The catalog tier is `live` or `monthly`. A license can affect which tier the service returns; the same version can be reapplied when the tier changes.
+- The catalog tier is `live` or `monthly`. A license can affect which tier the service returns; the same version can be reapplied when the tier changes. The current source compares version strings directly against the `2026.06.07` floor and against the applied version; the Worker port must preserve the publisher's sortable version format or replace it with a tested parser that gives identical ordering.
 - The verified JSON document is cached in settings so it can be reapplied on boot while offline.
 - The original process schedules a boot-delayed sync and then syncs every 12 hours; it also refreshes cached license status.
 
 ## Catalog document families
 
-The current catalog type contains:
-- Chat model rows in `models[]`, including provider, model ID, display name, intelligence/speed ranks, size, quota limits, budget, context, enabled, vision and tool support.
-- Optional `embeddings[]` full snapshot with family, dimensions, max input tokens, priority, enabled and quota label.
-- Optional `transcriptionModels[]` with subtitle formats, upload ceiling and adapter request style.
-- Optional `videoModels[]` with priority, quota label and provider-specific model ID.
-- Required `quirks[]` with severity and platform/model-glob selectors.
-- Image/audio generative-media rows can be represented in `models[]` with a media modality and are routed to the separate media table.
+The current source `Catalog` interface contains:
+- `models[]`: chat models plus image/audio generative-media entries using `modality`; fields include platform/model ID, display name, intelligence/speed ranks, size, RPM/RPD/TPM/TPD, monthly budget, context, enabled, optional vision/tools flags and optional request style/media note.
+- Optional `embeddings[]`: full snapshot of family, dimensions, max input tokens, priority, enabled, quota label and optional per-model RPM/RPD/TPM/TPD limits.
+- Optional `transcriptionModels[]`: platform/model/display, priority, enabled, optional subtitle formats, max upload bytes, request style and quota label.
+- Optional `videoModels[]`: platform/model/display, priority, enabled, quota label and optional provider-native model ID.
+- Optional `searchEngines[]`: engine ID, display name, priority, enabled, quota label, credits/query, feature flags and premium-since metadata.
+- Optional `decisionModels[]`: model ID, display name, priority, enabled, quota label, context window and premium-since metadata.
+- Optional `specialistTextModels[]`: specialist-task registry rows.
+- Optional `managedPlatforms[]`: platform names the catalog manages even if this tier contains no rows, preventing built-in discovery from repopulating intentionally empty or premium-gated catalogs.
+- Required `quirks[]`: slug/title/body/severity and platform/model-glob selector targets.
+
+Optional sections are backward-compatibility boundaries. An absent section does not necessarily mean an empty snapshot or permission to prune existing rows.
 
 The optional modality-specific fields are compatibility-critical. Older catalogs may omit them, and omission does not mean delete those newer modality rows.
 
@@ -42,8 +47,10 @@ The optional modality-specific fields are compatibility-critical. Older catalogs
 6. **Missing rows:** catalog-managed chat rows missing from a complete snapshot are pruned with fallback references removed first.
 7. **Media families:** image/audio, video and transcription are separate snapshots with separate allowlists. Video/transcription rows are only pruned when their optional snapshot key is present. An omitted key leaves existing rows untouched.
 8. **Embeddings:** omitted embeddings or an empty embeddings array preserves the bundled baseline; a non-empty full snapshot may prune missing catalog-managed embedding rows.
-9. **Fallback/profile membership:** missing fallback rows are appended after the current max priority; all models are ensured in profiles. Existing priorities must not be regenerated from intelligence rank.
+9. **Fallback/profile membership:** missing fallback rows are appended after the current max priority; all models are ensured in profiles. Existing priorities must not be regenerated from intelligence rank. Upstream-retirement acknowledgements are applied only when new catalog evidence arrives.
 10. **Quirks:** catalog sync replaces the entire quirks/targets dataset wholesale. This differs from baseline migration behavior, which preserves operator-added unknown slugs. The port must preserve the current authoritative catalog semantics or explicitly define a separate operator-owned extension namespace.
+11. **Specialist/search/decision registries:** these are separate data families with platform allowlists and must not be collapsed into ordinary chat-model rows. Their request analytics and metadata remain distinct.
+12. **Catalog-owned provenance:** pruning is restricted to `source='catalog'`; user rows survive even on native provider platforms. Discovery rows are retired when the catalog declares that platform managed. Orphan key-bound rows are removed when their key no longer exists.
 
 ## Worker architecture
 
@@ -104,3 +111,7 @@ The optional modality-specific fields are compatibility-critical. Older catalogs
 ## Source/runtime gap
 
 The original implementation uses Node crypto `crypto.verify`, Buffer, process.env and an in-process Scheduler. The Worker port must use supported Web Crypto Ed25519 verification and Uint8Array raw bytes, Worker bindings, and Cron Triggers. Do not import the Node catalog-sync module into the Worker as-is.
+
+The current implementation wraps the complete catalog row mutation in one SQLite transaction. The applied version/tier/verified JSON and sync status settings are written after that transaction commits. A crash in this small gap can cause a safe replay of the same document; the port must keep the apply idempotent and must never mark a version applied before its row mutations are committed.
+
+The baseline catalog manifest is now recorded at `cloudflare/catalog/baseline-catalog-manifest.json` (25 initial chat rows, 25 named model evolution stages and 12 embedding rows). It is historical provenance only. Do not package it as the current live catalog or bypass the signed publication feed.
