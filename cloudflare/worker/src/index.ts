@@ -3,6 +3,7 @@ import { buildOpenAICompatibleRequest, createOpenAICompatibleResponse, shouldFal
 import { providerCooldownMs } from "./provider-cooldown.js";
 import { buildChatBodyFromLegacyCompletion, createLegacyCompletionResponse } from "./legacy-completions.js";
 import { buildChatBodyFromGemini, createGeminiResponse } from "./gemini-compat.js";
+import { buildChatBodyFromAnthropic, createAnthropicResponse } from "./anthropic-compat.js";
 
 export interface Env {
   DB: D1Database;
@@ -570,6 +571,45 @@ async function parseUpstreamErrorBody(response: Response): Promise<unknown> {
   try { return JSON.parse(text); } catch { return text.slice(0, 500); }
 }
 
+function anthropicError(message: string, status = 400): Response {
+  const headers = { ...JSON_HEADERS, ...CORS_HEADERS, "cache-control": "no-store" };
+  return new Response(JSON.stringify({
+    type: "error",
+    error: {
+      type: status === 401 || status === 403 ? "authentication_error" : status === 429 ? "rate_limit_error" : status >= 500 ? "api_error" : "invalid_request_error",
+      message,
+    },
+  }), { status, headers });
+}
+
+async function anthropicMessages(request: Request, env: Env): Promise<Response> {
+  const token = request.headers.get("x-api-key")?.trim() || bearer(request);
+  if (!(await requireClientToken(token, env))) return anthropicError("Invalid or missing API key", 401);
+  if (!request.headers.get("anthropic-version")) return anthropicError("The anthropic-version header is required", 400);
+  let input: unknown;
+  try { input = await request.json(); }
+  catch { return anthropicError("Request body must be valid JSON"); }
+  let chatBody: Record<string, unknown>;
+  try { chatBody = buildChatBodyFromAnthropic(input); }
+  catch (cause) { return anthropicError(cause instanceof Error ? cause.message : "Invalid Anthropic request"); }
+
+  const headers = new Headers(request.headers);
+  headers.set("authorization", "Bearer " + token);
+  headers.set("content-type", "application/json");
+  headers.delete("x-api-key");
+  headers.delete("anthropic-beta");
+  headers.delete("anthropic-version");
+  const chatRequest = new Request(request.url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(chatBody),
+    signal: request.signal,
+  });
+  const response = await chatCompletions(chatRequest, env);
+  try { return await createAnthropicResponse(response); }
+  catch { return anthropicError("The upstream returned an invalid Messages response", 502); }
+}
+
 function geminiError(message: string, status = 400): Response {
   const headers = { ...JSON_HEADERS, ...CORS_HEADERS, "cache-control": "no-store" };
   return new Response(JSON.stringify({
@@ -1055,6 +1095,9 @@ export default {
     }
     if (url.pathname === "/v1/completions" && request.method === "POST") {
       return legacyCompletions(request, env);
+    }
+    if (url.pathname === "/v1/messages" && request.method === "POST") {
+      return anthropicMessages(request, env);
     }
     if (url.pathname === "/v1/embeddings" && request.method === "POST") {
       return createEmbeddings(request, env);
