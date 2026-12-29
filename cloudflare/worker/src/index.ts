@@ -1011,8 +1011,7 @@ async function inspectProviderCatalog(
   signal?: AbortSignal,
 ): Promise<{ response: Response; models: Array<{ id: string; name: string; owned_by?: string }> }> {
   const provider = await env.DB.prepare(
-    "SELECT id, name, base_url, api_key_enc, platform_id, adapter_type, adapter_config_json
-    FROM providers WHERE id = ?",
+    "SELECT id, name, base_url, api_key_enc, platform_id, adapter_type, adapter_config_json FROM providers WHERE id = ?",
   ).bind(providerId).first<{ id: number; name: string; base_url: string; api_key_enc: string }>();
   if (!provider) throw new Error("Provider not found");
   const apiKey = await decryptSecret(env, provider.api_key_enc);
