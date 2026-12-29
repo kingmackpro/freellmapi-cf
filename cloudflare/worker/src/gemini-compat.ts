@@ -95,7 +95,7 @@ export function buildChatBodyFromGemini(
     const functionCalls = parts.map(record).filter((part): part is JsonRecord =>
       !!part && !!record(part.functionCall) && typeof record(part.functionCall)?.name === "string"
     );
-    const normalParts = parts.filter((part) => !record(part)?.functionCall);
+    const normalParts = parts.filter((part) => !record(part)?.functionCall && !record(part)?.functionResponse);
     const mappedContent = geminiPartsToOpenAI(normalParts);
     const message: JsonRecord = { role, content: normalParts.length ? mappedContent : null };
     if (functionCalls.length) {
