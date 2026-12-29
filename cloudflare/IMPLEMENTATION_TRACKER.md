@@ -211,6 +211,20 @@
 - [ ] Port concurrency, cooldown, quota and budget accounting.
 - [ ] Add parity tests against the Node implementation.
 
+### Small checklist 5.1a — Durable provider cooldown foundation
+- [x] Add a D1 migration for provider cooldown state keyed by configured provider credential.
+- [x] Parse standard Retry-After delta-seconds values, including fractional seconds.
+- [x] Parse HTTP-date Retry-After values relative to the current clock.
+- [x] Parse nested structured retry hints and protobuf-style retryDelay durations.
+- [x] Clamp untrusted provider delays to a maximum of 24 hours.
+- [x] Apply bounded default cooldowns for 408/425, 429 and 5xx when no hint is supplied.
+- [x] Persist cooldown state with a single D1 UPSERT shared across Worker isolates.
+- [x] Skip providers whose cooldown has not expired and clear cooldown after successful inference.
+- [x] Return HTTP 503 with Retry-After when every provider for a model is cooling down.
+- [x] Avoid persisting provider error bodies or prompt/credential data in cooldown metadata.
+- [x] Apply the shared cooldown policy to chat and embeddings routes.
+- [x] Add unit and route-level fixtures for retry parsing, cooldown persistence and fallback selection.
+- [ ] Validate cooldown concurrency and expiry behavior against real D1.
 ### Small checklist 5.2 — Provider families
 - [ ] OpenAI-compatible providers.
 - [ ] Native Google/Gemini providers.
@@ -276,9 +290,9 @@
 
 ### Small checklist 6.3 — Streaming and protocol quality
 - [ ] Preserve SSE and NDJSON framing.
-- [ ] Preserve upstream headers, error bodies and retry semantics.
+- [x] Preserve upstream headers, error bodies and retry semantics for the Worker OpenAI-compatible routes.
 - [ ] Test first-token delay and long-running streams.
-- [ ] Test client cancellation and upstream abort.
+- [x] Test client cancellation and upstream abort in the Worker transport source fixtures; actual Workers runtime test remains pending.
 - [ ] Test large vision/tool-call payloads without unbounded buffering.
 
 ### Small checklist 6.1b — Worker MVP OpenAI chat route contract
@@ -291,6 +305,22 @@
 - [x] Return non-retryable client-error envelopes intact without trying another provider.
 - [x] Add Worker handler coverage for model auth/list/detail, streaming, fallback and error behavior.
 - [ ] Validate with an official OpenAI SDK client and Cloudflare D1/Workers runtime.
+### Small checklist 6.1c — Additional OpenAI-compatible Worker APIs
+- [x] Implement OpenAI-compatible embeddings for configured upstreams exposing `/embeddings`.
+- [x] Validate embeddings model IDs and required string/string-array/token-array input shapes.
+- [x] Preserve dimensions, encoding format, user and other embedding request extensions.
+- [x] Route embeddings through the shared provider selection and durable cooldown policy.
+- [x] Preserve embeddings response bodies and safe upstream metadata without buffering.
+- [x] Add embeddings fixtures for request rewriting, payload preservation, invalid input and fallback.
+- [x] Implement legacy `/v1/completions` request mapping for a single string prompt.
+- [x] Convert chat completion JSON responses to the legacy `text_completion` response shape.
+- [x] Translate chat SSE deltas into legacy text-completion SSE chunks.
+- [x] Reject legacy-only suffix, multi-prompt, best_of, echo and token-logprob semantics that cannot be represented faithfully.
+- [x] Preserve upstream error responses for legacy completion requests.
+- [x] Add pure golden fixtures and Worker route integration coverage for legacy completion JSON and SSE.
+- [x] Include the standard `created` field in model list and individual model retrieval objects.
+- [x] Expand CORS allowed methods to cover the dashboard's PATCH and DELETE admin operations.
+- [ ] Validate the new APIs with official SDKs and actual Cloudflare Workers/D1.
 ## Main objective 7 — Restore full dashboard/admin feature parity
 
 ### Small checklist 7.1 — Provider and model administration
@@ -382,7 +412,7 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 128/256 checklist items (50.0%).
+- **Completed:** 156/284 checklist items (54.9%).
 - **In progress:** 11.
 - **Not started:** 115.
 - **Blocked:** 1.
