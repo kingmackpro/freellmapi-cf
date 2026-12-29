@@ -108,11 +108,12 @@ class StorageSqlSemanticsTests(unittest.TestCase):
         self.db.execute("""
           CREATE TABLE providers (
             id INTEGER PRIMARY KEY, name TEXT NOT NULL, model_alias TEXT NOT NULL,
-            enabled INTEGER NOT NULL, priority INTEGER NOT NULL
+            enabled INTEGER NOT NULL, priority INTEGER NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
           )
         """)
         self.db.executemany(
-            "INSERT INTO providers VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO providers (id, name, model_alias, enabled, priority) VALUES (?, ?, ?, ?, ?)",
             [
                 (1, "Fallback Provider", "shared-model", 1, 50),
                 (2, "Primary Provider", "shared-model", 1, 10),
@@ -121,7 +122,9 @@ class StorageSqlSemanticsTests(unittest.TestCase):
             ],
         )
         rows = self.db.execute("""
-          SELECT p.model_alias AS id, 'model' AS object, 0 AS created, p.name AS owned_by
+          SELECT p.model_alias AS id, 'model' AS object,
+            COALESCE(CAST(strftime('%s', p.created_at) AS INTEGER), 0) AS created,
+            p.name AS owned_by
           FROM providers p
           WHERE p.enabled = 1
             AND p.id = (
@@ -131,10 +134,10 @@ class StorageSqlSemanticsTests(unittest.TestCase):
             )
           ORDER BY p.priority ASC, p.id ASC
         """).fetchall()
-        self.assertEqual(rows, [
-            ("shared-model", "model", 0, "Primary Provider"),
-            ("other-model", "model", 0, "Other Provider"),
-        ])
+        self.assertEqual([row[0] for row in rows], ["shared-model", "other-model"])
+        self.assertGreater(rows[0][2], 0)
+        self.assertEqual(rows[0][3], "Primary Provider")
+        self.assertEqual(rows[1][3], "Other Provider")
 
 
 LOGIN_LIMIT_SQL = """
