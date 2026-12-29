@@ -1,4 +1,5 @@
 import { fetchProviderWithHeaderTimeout, normalizeHostedProviderBaseUrl } from "./provider-transport.js";
+import { buildOpenAICompatibleRequest, createOpenAICompatibleResponse } from "./openai-compatible.js";
 
 export interface Env {
   DB: D1Database;
@@ -312,7 +313,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
     try {
       const apiKey = await decryptSecret(env, provider.api_key_enc);
       const url = `${normalizeBaseUrl(provider.base_url)}/chat/completions`;
-      const upstreamBody = { ...body, model: provider.model };
+      const upstreamBody = buildOpenAICompatibleRequest(body, provider.model);
       const upstream = await fetchProviderWithHeaderTimeout(url, {
         method: "POST",
         headers: {
@@ -325,12 +326,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
       }, 30_000);
 
       if (upstream.ok) {
-        const headers = new Headers(CORS_HEADERS);
-        headers.set("content-type", upstream.headers.get("content-type") || "application/json");
-        headers.set("cache-control", "no-store");
-        headers.set("x-freellmapi-provider", provider.name);
-        headers.set("x-freellmapi-model", provider.model);
-        return new Response(upstream.body, { status: upstream.status, headers });
+        return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
       }
 
       const detail = (await upstream.text()).slice(0, 500);
