@@ -219,7 +219,7 @@ class DashboardPasswordResetSqlTests(unittest.TestCase):
           CREATE TABLE dashboard_sessions(token_hash TEXT PRIMARY KEY);
           CREATE TABLE dashboard_password_resets(
             id INTEGER PRIMARY KEY CHECK(id=1), code_hash TEXT, expires_at INTEGER,
-            last_requested_at INTEGER NOT NULL
+            last_requested_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
           );
           INSERT INTO dashboard_admins VALUES(1, 'old-salt', 'old-hash');
           INSERT INTO dashboard_sessions VALUES('session-a');
@@ -251,6 +251,30 @@ class DashboardPasswordResetSqlTests(unittest.TestCase):
                 (supplied_hash, self.now),
             )
         return updated
+
+    def test_fifth_invalid_code_guess_invalidates_active_code(self):
+        for expected in range(1, 5):
+            self.db.execute("""
+              UPDATE dashboard_password_resets SET attempts=attempts+1,
+                code_hash=CASE WHEN attempts+1>=5 THEN NULL ELSE code_hash END,
+                expires_at=CASE WHEN attempts+1>=5 THEN NULL ELSE expires_at END
+              WHERE id=1 AND expires_at>?
+            """, (self.now,))
+            row = self.db.execute(
+                "SELECT attempts, code_hash, expires_at FROM dashboard_password_resets WHERE id=1"
+            ).fetchone()
+            self.assertEqual(row[0], expected)
+            self.assertEqual(row[1], "valid-code-hash")
+        self.db.execute("""
+          UPDATE dashboard_password_resets SET attempts=attempts+1,
+            code_hash=CASE WHEN attempts+1>=5 THEN NULL ELSE code_hash END,
+            expires_at=CASE WHEN attempts+1>=5 THEN NULL ELSE expires_at END
+          WHERE id=1 AND expires_at>?
+        """, (self.now,))
+        row = self.db.execute(
+            "SELECT attempts, code_hash, expires_at FROM dashboard_password_resets WHERE id=1"
+        ).fetchone()
+        self.assertEqual(row, (5, None, None))
 
     def test_valid_reset_changes_password_invalidates_sessions_and_consumes_code(self):
         self.assertEqual(self.consume_reset("valid-code-hash"), 1)
