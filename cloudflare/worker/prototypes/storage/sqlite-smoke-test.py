@@ -106,3 +106,77 @@ class StorageSqlSemanticsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+LOGIN_LIMIT_SQL = """
+INSERT INTO dashboard_login_attempts (email_hash, window_started_at, attempts, blocked_until)
+VALUES (?, ?, 1, NULL)
+ON CONFLICT(email_hash) DO UPDATE SET
+  attempts = CASE
+    WHEN dashboard_login_attempts.window_started_at <= ? THEN 1
+    ELSE dashboard_login_attempts.attempts + 1
+  END,
+  window_started_at = CASE
+    WHEN dashboard_login_attempts.window_started_at <= ? THEN ?
+    ELSE dashboard_login_attempts.window_started_at
+  END,
+  blocked_until = CASE
+    WHEN dashboard_login_attempts.blocked_until > ? THEN dashboard_login_attempts.blocked_until
+    WHEN (CASE
+      WHEN dashboard_login_attempts.window_started_at <= ? THEN 1
+      ELSE dashboard_login_attempts.attempts + 1
+    END) > ? THEN ?
+    ELSE NULL
+  END
+RETURNING blocked_until
+"""
+
+
+class DashboardLoginLimitSqlTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.execute("""
+          CREATE TABLE dashboard_login_attempts (
+            email_hash TEXT PRIMARY KEY,
+            window_started_at INTEGER NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            blocked_until INTEGER
+          )
+        """)
+        self.now = 1_800_000_000_000
+        self.window_ms = 15 * 60 * 1000
+        self.max_attempts = 5
+        self.lockout_ms = 15 * 60 * 1000
+
+    def tearDown(self):
+        self.db.close()
+
+    def consume(self, email_hash, now):
+        return self.db.execute(LOGIN_LIMIT_SQL, (
+            email_hash, now, now - self.window_ms, now - self.window_ms,
+            now, now, now - self.window_ms, self.max_attempts,
+            now + self.lockout_ms,
+        )).fetchone()[0]
+
+    def test_sixth_attempt_locks_account_and_lockout_is_persisted(self):
+        for _ in range(5):
+            self.assertIsNone(self.consume("sha256:account-a", self.now))
+        blocked_until = self.consume("sha256:account-a", self.now)
+        self.assertEqual(blocked_until, self.now + self.lockout_ms)
+        self.assertEqual(self.consume("sha256:account-a", self.now + 1), blocked_until)
+
+    def test_another_account_has_an_independent_bucket(self):
+        for _ in range(6):
+            self.consume("sha256:account-a", self.now)
+        self.assertIsNone(self.consume("sha256:account-b", self.now))
+
+    def test_expired_window_resets_attempt_counter_and_lockout(self):
+        for _ in range(6):
+            self.consume("sha256:account-a", self.now)
+        after_window = self.now + self.window_ms
+        self.assertIsNone(self.consume("sha256:account-a", after_window))
+        row = self.db.execute(
+            "SELECT attempts, blocked_until FROM dashboard_login_attempts WHERE email_hash=?",
+            ("sha256:account-a",),
+        ).fetchone()
+        self.assertEqual(row, (1, None))
