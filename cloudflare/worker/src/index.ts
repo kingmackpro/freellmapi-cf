@@ -28,7 +28,7 @@ const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 const CORS_HEADERS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
-  "access-control-allow-headers": "authorization, content-type",
+  "access-control-allow-headers": "authorization, content-type, x-api-key, x-goog-api-key, anthropic-version, anthropic-beta",
 };
 
 function json(data: unknown, status = 200): Response {
