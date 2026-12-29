@@ -382,6 +382,33 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(await response.text()).toBe(upstreamBody);
   });
 
+  it('streams Ollama chat as newline-delimited JSON', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Ollama Stream Provider', 'ollama-stream', 'vendor/ollama-stream', 10);
+    const clientKey = await createClientKey(adminToken);
+    const sse = [
+      'data: {"model":"vendor/ollama-stream","created":1,"choices":[{"delta":{"content":"hello"},"finish_reason":null}]}',
+      '',
+      'data: {"model":"vendor/ollama-stream","created":1,"choices":[{"delta":{},"finish_reason":"stop"}]}',
+      '',
+      'data: [DONE]',
+      '',
+    ].join('\n');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(sse, {
+      headers: { 'content-type': 'text/event-stream' },
+    }));
+    const response = await call('/api/chat', 'POST', {
+      model: 'ollama-stream',
+      messages: [{ role: 'user', content: 'hello' }],
+      stream: true,
+    }, clientKey, env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('application/x-ndjson');
+    const lines = (await response.text()).trim().split('\n');
+    expect(JSON.parse(lines[0])).toMatchObject({ message: { content: 'hello' }, done: false });
+    expect(JSON.parse(lines[lines.length - 1])).toMatchObject({ done: true, done_reason: 'stop' });
+  });
+
   it('serves Ollama tags, chat and generate routes through configured providers', async () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'Ollama Bridge Provider', 'ollama-alias', 'vendor/ollama-upstream', 10);
