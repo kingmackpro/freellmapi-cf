@@ -546,7 +546,7 @@ async function listModels(env: Env): Promise<Response> {
   // Multiple providers may serve the same public alias. The API catalog must
   // expose one model row, owned by the highest-priority enabled provider.
   const { results } = await env.DB.prepare(`
-    SELECT p.model_alias AS id, 'model' AS object, 0 AS created, p.name AS owned_by
+    SELECT p.model_alias AS id, 'model' AS object, COALESCE(CAST(strftime('%s', p.created_at) AS INTEGER), 0) AS created, p.name AS owned_by
     FROM providers p
     WHERE p.enabled = 1
       AND p.id = (
@@ -561,7 +561,7 @@ async function listModels(env: Env): Promise<Response> {
 
 async function getModel(env: Env, modelId: string): Promise<Response> {
   const model = await env.DB.prepare(`
-    SELECT p.model_alias AS id, 'model' AS object, 0 AS created, p.name AS owned_by
+    SELECT p.model_alias AS id, 'model' AS object, COALESCE(CAST(strftime('%s', p.created_at) AS INTEGER), 0) AS created, p.name AS owned_by
     FROM providers p
     WHERE p.enabled = 1 AND p.model_alias = ?
     ORDER BY p.priority ASC, p.id ASC LIMIT 1
@@ -663,13 +663,13 @@ async function ollamaTags(request: Request, env: Env): Promise<Response> {
   const rateLimited = await consumeClientApiRequest(bearer(request), env);
   if (rateLimited) return rateLimited;
   const { results } = await env.DB.prepare(
-    "SELECT model_alias FROM providers WHERE enabled = 1 GROUP BY model_alias ORDER BY MIN(priority), MIN(id)",
-  ).all<{ model_alias: string }>();
+    "SELECT model_alias, MIN(created_at) AS created_at FROM providers WHERE enabled = 1 GROUP BY model_alias ORDER BY MIN(priority), MIN(id)",
+  ).all<{ model_alias: string; created_at: string }>();
   return json({
     models: results.map((row) => ({
       name: row.model_alias,
       model: row.model_alias,
-      modified_at: new Date(0).toISOString(),
+      modified_at: row.created_at,
       size: 0,
       digest: "",
       details: { format: "api", family: "openai-compatible", parameter_size: "", quantization_level: "" },
