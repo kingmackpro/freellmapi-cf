@@ -97,7 +97,7 @@
 - [ ] Original dashboard loads from Worker assets.
 - [ ] One authenticated admin API smoke test passes.
 - [ ] One streaming API smoke test passes.
-- [ ] No local deployment secrets or database IDs are committed.
+- [x] Keep deployment configuration free of real account IDs and secrets; production D1 ID remains an explicit placeholder and prototype IDs are local dummy values.
 
 ### Small checklist 2.4 — Hosted provider transport foundation
 - [x] Add a Worker-native Fetch transport module with a typed error boundary in `cloudflare/worker/src/provider-transport.ts`.
@@ -170,14 +170,15 @@
 ### Small checklist 4.1 — Identity and sessions
 - [~] Port setup, login, logout and `/me` using the original email/password + Bearer-token shape; public setup now requires `SETUP_CODE`. OIDC, desktop session, D1 runtime verification, browser integration and complete session lifecycle remain.
 - [ ] Port OIDC and callback flows where supported.
-- [ ] Replace in-memory lockouts and reauthentication state with durable shared state.
+- [x] Replace dashboard login and reauthentication lockout state with durable D1-backed counters.
 - [ ] Validate cookie, redirect and trusted-origin behavior.
 
 ### Small checklist 4.2 — Security hardening
 - [ ] Store encryption master key and OIDC credentials as Worker secrets.
-- [ ] Implement safe key rotation and legacy ciphertext migration.
+- [x] Implement encrypted provider API credential rotation through the authenticated admin edit route.
+- [ ] Implement encryption master-key rotation and legacy ciphertext migration.
 - [x] Prevent public first-visitor setup claims — `/api/auth/setup` requires `SETUP_CODE`, and the unprotected legacy `/admin/setup` route now returns 410.
-- [ ] Add durable login/API rate limits.
+- [x] Add durable dashboard login throttling and per-client API-key RPM limits using D1-backed atomic windows.
 - [ ] Review CORS, CSP, CSRF, SSRF/egress validation and tenant boundaries.
 - [ ] Verify secret redaction in logs and errors.
 
@@ -202,11 +203,23 @@
 - [x] Limit reset-code guessing to five failed attempts and invalidate the grant on the fifth failure.
 - [x] Add SQLite SQL-semantics fixtures for valid/invalid reset consumption, session invalidation and guess limits.
 - [ ] Execute auth lifecycle tests against D1 and verify browser flows in the original dashboard.
+### Small checklist 4.5 — Durable client API RPM limits
+- [x] Add a D1 migration for per-client-key request-window state.
+- [x] Key rate-limit rows by a one-way SHA-256 digest of the client API key.
+- [x] Atomically increment/reset the request window with one D1 UPSERT.
+- [x] Enforce a configurable requests-per-minute limit with a safe 120 RPM default.
+- [x] Validate the configured limit range and fall back safely for invalid values.
+- [x] Return HTTP 429 with a Retry-After header when a client key exceeds its limit.
+- [x] Apply the shared counter to chat, Responses, legacy Completions, embeddings, moderation, Gemini, Anthropic, Ollama and model catalog calls.
+- [x] Keep separate client keys in independent rate-limit buckets.
+- [x] Add Worker route integration tests for limit enforcement and key isolation.
+- [x] Add SQLite SQL-semantics fixtures and verify the UPSERT with five in-memory assertions.
+- [ ] Validate rate-limit concurrency and sustained throughput against real D1.
 ## Main objective 5 — Port provider transport, adapters and routing
 
 ### Small checklist 5.1 — Shared transport and routing core
-- [ ] Port shared provider base and Fetch/Web Streams transport.
-- [ ] Port timeout, cancellation, retry-after and upstream error classification.
+- [x] Implement the Worker-native Fetch/Web Streams transport foundation, timeout watchdogs, cancellation and safe response pass-through.
+- [x] Implement Worker-level header/stall timeouts, downstream cancellation, Retry-After parsing and HTTP transient fallback classification.
 - [ ] Port key selection, model scopes, routing scores and fallback chains.
 - [ ] Port concurrency, cooldown, quota and budget accounting.
 - [ ] Add parity tests against the Node implementation.
@@ -226,14 +239,16 @@
 - [x] Add unit and route-level fixtures for retry parsing, cooldown persistence and fallback selection.
 - [ ] Validate cooldown concurrency and expiry behavior against real D1.
 ### Small checklist 5.2 — Provider families
-- [ ] OpenAI-compatible providers.
-- [ ] Native Google/Gemini providers.
-- [ ] Native Anthropic providers.
+- [x] Implement the generic OpenAI-compatible custom-upstream adapter used by Worker chat, legacy Completions, Responses, embeddings, moderation and model APIs.
+- [ ] Port the original 124 OpenAI-compatible platform registrations and provider-specific quirks.
+- [ ] Port provider-specific health rules, scheduled polling and quota probes.
+- [ ] Port native Google/Gemini upstream provider adapters; the current Gemini endpoint is an inbound protocol bridge.
+- [ ] Port native Anthropic upstream provider adapters; the current Messages endpoint is an inbound protocol bridge.
 - [ ] Search and decision providers.
 - [ ] Embedding and reranking providers.
 - [ ] Image, audio, transcription and video providers.
 - [ ] Specialized/custom endpoints and non-standard transports.
-- [ ] Provider health checks, model discovery and quota polling.
+- [x] Implement on-demand generic provider health checks and model discovery for configured endpoints.
 
 ### Small checklist 5.1b — On-demand provider health and catalog discovery
 - [x] Add an authenticated provider health endpoint for a configured provider ID.
@@ -296,7 +311,7 @@
 - [ ] Search and decision APIs.
 - [x] Moderation for configured OpenAI-compatible upstreams through `/v1/moderations`.
 - [ ] Image/audio/video generation and transcription.
-- [ ] Compatibility aliases, doubled/missing v1 prefixes and legacy paths.
+- [x] Support versionless aliases for common OpenAI endpoints and normalize one duplicated `/v1/v1/` or `/v1beta/v1beta/` prefix.
 
 ### Small checklist 6.2a — OpenAI-compatible moderation route
 - [x] Add authenticated `/v1/moderations` endpoint dispatch.
@@ -309,7 +324,8 @@
 ### Small checklist 6.3 — Streaming and protocol quality
 - [x] Preserve upstream SSE and translate it to Gemini/Anthropic events, legacy completion SSE and Ollama NDJSON for supported text streams.
 - [x] Preserve upstream headers, error bodies and retry semantics for the Worker OpenAI-compatible routes.
-- [ ] Test first-token delay and long-running streams.
+- [x] Add source fixtures for first-byte deadlines and long-running stream inactivity watchdog behavior.
+- [ ] Execute first-byte and long-stream tests in the actual Workers runtime.
 - [x] Test client cancellation and upstream abort in the Worker transport source fixtures; actual Workers runtime test remains pending.
 - [ ] Test large vision/tool-call payloads without unbounded buffering.
 
@@ -399,6 +415,13 @@
 - [x] Add pure mapping fixtures and Worker route integration coverage for JSON and text streaming.
 - [ ] Port persisted Responses state, reasoning features, all input/tool item variants and streaming function-call deltas.
 - [ ] Validate with official OpenAI SDK clients and actual Workers runtime.
+### Small checklist 6.1i — Common API path aliases
+- [x] Normalize versionless `/chat/completions`, `/completions`, `/responses`, `/embeddings`, `/moderations` and `/messages` paths.
+- [x] Normalize one duplicated `/v1/v1/` prefix.
+- [x] Normalize one duplicated `/v1beta/v1beta/` prefix.
+- [x] Keep the dashboard browser `/models` route out of API alias rewriting.
+- [x] Add Worker route tests for versionless/doubled prefixes and dashboard route isolation.
+- [ ] Inventory and port the remaining original compatibility aliases and legacy route variants.
 ## Main objective 7 — Restore full dashboard/admin feature parity
 
 ### Small checklist 7.1 — Provider and model administration
@@ -416,7 +439,8 @@
 - [ ] Premium/license, docs, status and supported update workflows.
 
 ### Small checklist 7.3 — UI workflow validation
-- [ ] Map all dashboard screens to their endpoints.
+- [x] Map all top-level dashboard screens and page-level API dependencies in `DASHBOARD_SCREEN_MAP.md`.
+- [ ] Finish shared-hook, child-component and transitive API dependency reconciliation.
 - [ ] Test every enabled screen's read/write workflows.
 - [ ] Verify validation, errors, empty states and refresh behavior.
 - [ ] Hide or clearly label local-only functionality in hosted mode.
@@ -446,7 +470,8 @@
 
 ### Small checklist 9.1 — Parity and reliability
 - [ ] Run original Node tests that remain relevant.
-- [ ] Add Worker-specific tests and cross-runtime golden tests.
+- [x] Add Worker-specific route integration tests and protocol golden fixtures for chat, Responses, embeddings, Gemini, Anthropic, Ollama and moderation.
+- [ ] Add Node-vs-Worker cross-runtime golden comparisons and execute them.
 - [ ] Validate every enabled provider family and API protocol.
 - [ ] Load-test concurrent requests, long streams and D1/DO throughput.
 - [ ] Test duplicate Queue delivery and Worker restarts.
@@ -490,9 +515,9 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 227/355 checklist items (63.9%).
+- **Completed:** 254/378 checklist items (67.2%).
 - **In progress:** 11.
-- **Not started:** 115.
+- **Not started:** 111.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
