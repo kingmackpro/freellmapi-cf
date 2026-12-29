@@ -1,3 +1,5 @@
+import { fetchProviderWithHeaderTimeout, normalizeHostedProviderBaseUrl } from "./provider-transport.js";
+
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
@@ -272,11 +274,7 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
 }
 
 function normalizeBaseUrl(value: string): string {
-  const url = new URL(value);
-  if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
-    throw new Error("Provider base_url must use HTTPS");
-  }
-  return url.toString().replace(/\/+$/, "");
+  return normalizeHostedProviderBaseUrl(value);
 }
 
 async function listModels(env: Env): Promise<Response> {
@@ -315,7 +313,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
       const apiKey = await decryptSecret(env, provider.api_key_enc);
       const url = `${normalizeBaseUrl(provider.base_url)}/chat/completions`;
       const upstreamBody = { ...body, model: provider.model };
-      const upstream = await fetch(url, {
+      const upstream = await fetchProviderWithHeaderTimeout(url, {
         method: "POST",
         headers: {
           "authorization": `Bearer ${apiKey}`,
@@ -323,7 +321,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
           "accept": request.headers.get("accept") || "application/json",
         },
         body: JSON.stringify(upstreamBody),
-      });
+      }, 30_000);
 
       if (upstream.ok) {
         const headers = new Headers(CORS_HEADERS);
