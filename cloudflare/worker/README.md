@@ -163,3 +163,19 @@ the original 124-adapter registry or full routing/quota implementation.
 Source-level golden fixtures cover text, vision, tool calls, JSON mode, sampling,
 stream options, streamed response preservation, safe response headers and
 fallback status classification. They have not been executed in this environment.
+
+
+### Dashboard login throttling
+
+Migration `0004_dashboard_login_limits.sql` adds a D1-backed account bucket for
+both the original `/api/auth/login` and legacy `/admin/login` endpoints. The
+bucket key is a SHA-256 digest of the normalized account identifier; the table
+does not duplicate raw email addresses. Five attempts are allowed in a
+15-minute window; the next attempt receives HTTP 429 with a `Retry-After`
+header, and a successful login clears the bucket. The UPSERT performs the
+increment/window reset/lockout decision atomically in one D1 statement.
+
+The exact SQL pattern has additional Python SQLite semantics fixtures in
+`prototypes/storage/sqlite-smoke-test.py`. That validates SQLite SQL behavior,
+not D1 concurrency or Worker request integration. IP-wide throttling,
+distributed API-key rate limits, and full auth lifecycle parity remain open.
