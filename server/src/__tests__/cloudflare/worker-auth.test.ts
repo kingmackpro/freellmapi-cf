@@ -179,6 +179,28 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(Number(locked.headers.get('retry-after'))).toBeGreaterThan(0);
   });
 
+  it('revokes a session after five failed current-password checks', async () => {
+    const token = await setup();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const response = await call('/api/auth/change-email', 'POST', {
+        currentPassword: 'wrong-password',
+        newEmail: 'another-admin@example.test',
+      }, token, env);
+      expect(response.status).toBe(attempt === 4 ? 401 : 403);
+    }
+    const me = await call('/api/auth/me', 'GET', undefined, token, env);
+    expect(me.status).toBe(401);
+  });
+
+  it('rate-limits reset-code issuance without revealing account state', async () => {
+    await setup();
+    const first = await call('/api/auth/forgot-password', 'POST', {}, undefined, env);
+    const second = await call('/api/auth/forgot-password', 'POST', {}, undefined, env);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(429);
+    expect(Number(second.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+
   it('issues a one-time reset code, consumes it and signs the operator back in', async () => {
     const oldToken = await setup();
     const log = vi.spyOn(console, 'info').mockImplementation(() => undefined);
