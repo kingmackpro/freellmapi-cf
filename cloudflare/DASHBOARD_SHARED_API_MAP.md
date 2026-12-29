@@ -101,6 +101,50 @@ The original route uses filesystem backup archives. Cloudflare needs R2-backed o
 | Client profiles | Required; preserve encryption and delegated auth |
 | Playground conversations | Required; D1/DO persistence plus R2 if attachments are persisted |
 
+
+## Page-child and shared-feature scan — additional findings (2026-12-29)
+
+The following reusable components were inspected after the first screen map. These calls are easy to miss when scanning only top-level page modules.
+
+### Keys screen child components
+
+| Component | API dependencies observed |
+|---|---|
+| `provider-list.tsx` | `GET /api/keys`, `GET /api/health`, `GET/PUT /api/settings/proxy`, `DELETE /api/keys/:id`, custom-model delete path, `DELETE /api/keys/:keyId/cooldowns/checkin`, `POST /api/health/check/:keyId`, `POST /api/keys/custom/probe`, `/api/keys/platform/:platform`, `PATCH /api/keys/:id` |
+| `provider-checklist-section.tsx` | `GET /api/keys/providers` |
+| `client-profiles-section.tsx` | `GET/POST /api/client-profiles`, `PATCH/DELETE /api/client-profiles/:id`, `POST /api/client-profiles/:id/rotate` |
+| `proxy-settings-section.tsx` | `GET/PUT /api/settings/proxy`, `GET /api/keys`, `GET /api/fallback`, `PATCH /api/models/:id` to clear per-model egress, `POST /api/settings/proxy/test` |
+| `backups-section.tsx` | `GET /api/backups/tables`, paginated `GET /api/backups`, `GET/PUT /api/backups/schedule`, `POST /api/backups`, `POST /api/backups/:id/restore`, `DELETE /api/backups/:id`, and raw authenticated `GET /api/backups/:id/download` |
+| `anthropic-section.tsx` | `GET/PUT /api/settings/anthropic-map`, `GET /api/fallback` |
+| `unified-key-section.tsx` | `GET /api/settings/api-key`, `POST /api/settings/api-key/regenerate` |
+| `agent-compatibility-section.tsx` | `GET/PUT /api/settings/gemini-map`, `GET/PUT /api/settings/agent-compatibility`, `GET/PUT /api/settings/enable-mcp`, `GET/POST /api/settings/url-tokens`, `DELETE /api/settings/url-tokens/:id`, `GET /api/fallback` |
+| `export-keys-dialog.tsx` | Raw authenticated `GET /api/keys/export`, `GET /api/auth/status`, `GET /api/keys`, and `POST /api/auth/oidc/reauth/start` before sensitive export |
+
+The export dialog's OIDC reauthentication start endpoint was not in the earlier shared API inventory. Treat export as a sensitive operation: preserve the original reauthentication requirement rather than simply allowing the download after ordinary login.
+
+### Media screen shared component
+
+`media-models.tsx` supplies the Image, Video and Audio screens. It calls:
+- `GET /api/media`.
+- `GET /api/media/usage?modality=:modality` and the transcription usage variant.
+- `PUT /api/media/:id` to toggle model enablement.
+- `DELETE /api/media/custom/:id` for custom media models.
+
+The same component exposes public inference endpoint paths for image generation, video generation, text-to-speech and transcription. The page wrappers themselves contain no API calls because this shared component owns the data access.
+
+### Analytics and Playground child/shared helpers
+
+- `AnalyticsPage.tsx` additionally calls `GET /api/analytics/wrapped/status` and `GET /api/analytics/search`, beyond the first-pass list. It also reads request detail and analytics filters using dynamic query strings.
+- `playground-attachments.ts` constructs `/api/conversations/attachments/:sha` and uses raw `fetch` for attachment transfer rather than `apiFetch`. Preserve the Bearer token and content-type behavior on this path.
+- `playground-conversations.ts` owns conversation list/create/read/update/delete calls: `/api/conversations` and `/api/conversations/:id`.
+- `PlaygroundPage.tsx` uses `cancellableFetch` for `POST /v1/search` and `POST /v1/chat/completions`; cancellation and streaming must remain connected to the underlying request.
+- `conversation-sidebar.tsx` delegates persistence to the shared conversation helper and contains no direct API call in the inspected source.
+- `add-key-dialog.tsx` delegates its mutations through parent callbacks; it contained no direct API call in the inspected source.
+
+### Scope boundary
+
+This is a verified first-pass scan of the named components and files, not proof that every client component, lazy-loaded page, or dynamically assembled URL has been exhausted. The broader page-child scan remains open until the remaining component tree and all indirect helpers are reconciled against the 28 backend route modules.
+
 ## Remaining shared-client scan
 
 - [ ] Scan remaining shared components and hooks for API calls and mutation paths.
