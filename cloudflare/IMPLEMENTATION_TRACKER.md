@@ -35,7 +35,7 @@
 **Outcome:** The original React dashboard and backend HTTP routes run through a Worker entry point, with no deployment yet.
 
 ### Small checklist 2.1 — Runtime compatibility spike
-- [ ] Add a dedicated Worker entry point and validate the supported Express HTTP bridge.
+- [~] Add a dedicated Worker entry point and validate the supported Express HTTP bridge — an isolated Express 5 probe now uses `cloudflare:node` `httpServerHandler`; Wrangler dry-run bundling and runtime smoke tests are pending.
 - [ ] Identify middleware that works unchanged and middleware that needs replacement.
 - [ ] Validate streaming request and response behavior, cancellation and error propagation.
 - [ ] Confirm the current server's synchronous database initialization is isolated from the HTTP bridge.
@@ -237,7 +237,7 @@ No implementation task has been marked failed yet. A task is marked `[!]` only a
 
 **Current main objective:** Main objective 2 — build the Cloudflare runtime shell and preserve the original GUI.  
 **Current small checklist:** 2.2 — original React asset integration (in progress).  
-**Completed in this pass:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; CI workflow added to build the original dashboard, verify `client/dist/index.html`, and typecheck the Worker.  
+**Completed in this pass:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; CI workflow added to build the original dashboard, verify `client/dist/index.html`, typecheck the Worker, and Wrangler-dry-run the isolated Express bridge probe.  
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.  
 **Next task:** install Worker dependencies, build the client, run Worker typecheck and Wrangler local smoke tests; fix actual errors before proceeding to the Express bridge.  
 **No production deployment has been attempted.**
