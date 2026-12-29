@@ -264,12 +264,12 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 **Current small checklist:** 1.2 — automated and feature-level inventory. The 33-module migration inventory, 17-table baseline schema manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, dashboard first-pass map, 44-provider transport inventory and middleware/process-lifecycle audit are committed. Remaining work is exact catalog identity extraction, deeper query/transaction tracing, provider fixtures, remaining shared-component API discovery and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
 **Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 33 original migration modules enumerated and the 32 incremental modules first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
-**Next task:** extract catalog seed identities and model-stage effects into machine-readable data, then inspect provider quota and cooldown SQL paths in detail. Finish shared dashboard API discovery and hosted-scope classification. Worker middleware/runtime tests and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
+**Next task:** extract exact catalog seed identities and model-stage effects into machine-readable data, then finish transitive provider transport and shared dashboard API tracing. Routing/persistence transaction boundaries are now documented in `cloudflare/ROUTING_RUNTIME_PERSISTENCE_AUDIT.md`. Finish shared dashboard API discovery and hosted-scope classification. Worker middleware/runtime tests and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
 **No production deployment has been attempted.**
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 33/154 checklist items (21.4%).
+- **Completed:** 38/159 checklist items (23.9%).
 - **In progress:** 12.
 - **Not started:** 107.
 - **Blocked:** 1.
