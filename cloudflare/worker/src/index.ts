@@ -1,6 +1,6 @@
-import { DASHBOARD_HTML } from "./dashboard.js";
 export interface Env {
   DB: D1Database;
+  ASSETS: Fetcher;
   ADMIN_TOKEN?: string;
   CREDENTIAL_ENCRYPTION_KEY?: string;
 }
@@ -396,9 +396,6 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
-    if (url.pathname === "/" && request.method === "GET") {
-      return new Response(DASHBOARD_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
-    }
     const bootstrap = await bootstrapRoute(request, env, url);
     if (bootstrap) return bootstrap;
     if (url.pathname === "/health" && request.method === "GET") {
@@ -412,6 +409,10 @@ export default {
       return chatCompletions(request, env);
     }
     if (url.pathname.startsWith("/admin/")) return adminRoute(request, env, url);
-    return error("Not found", 404, "not_found_error");
+
+    // The original React/Vite dashboard is served by Workers Static Assets.
+    // API paths are routed to this Worker by wrangler.toml; everything else
+    // falls through to the asset binding, including SPA deep links.
+    return env.ASSETS.fetch(request);
   },
 };
