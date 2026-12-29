@@ -621,7 +621,7 @@ async function createEmbeddings(request: Request, env: Env): Promise<Response> {
       }
       const errorBody = await parseUpstreamErrorBody(upstream);
       const delay = providerCooldownMs(upstream.status, upstream.headers.get("retry-after"), errorBody);
-      await setProviderCooldown(env, provider.id, upstream.status, delay, typeof errorBody === "string" ? errorBody : JSON.stringify(errorBody));
+      await setProviderCooldown(env, provider.id, upstream.status, delay, "HTTP " + upstream.status);
       failures.push(provider.name + ": HTTP " + upstream.status + " " + String(typeof errorBody === "string" ? errorBody : JSON.stringify(errorBody)).slice(0, 500));
     } catch (cause) {
       failures.push(`${provider.name}: ${cause instanceof Error ? cause.message : "request failed"}`);
