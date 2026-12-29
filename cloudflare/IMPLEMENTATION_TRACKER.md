@@ -35,7 +35,17 @@
 - [x] Record exact runtime/concurrency/query validation gates for the next storage architecture test.
 - [x] Refresh provider registry source count (83 registration call sites) and record that the prior 44-entry list is a historical subset; effective unique platform mapping remains open.
 - [x] Audit shared provider base, proxy, URL guard, OpenAI-compatible transport, request context and attempt-trace runtime boundaries in `cloudflare/PROVIDER_TRANSPORT_RUNTIME_AUDIT.md`.
-- [~] Complete provider-by-provider request/response/streaming/capability/validation fixtures and effective platform-to-adapter mapping.
+- [x] Resolve the effective platform-to-adapter mapping for all 124 current provider registration call sites; see `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`.
+- [x] Map all generic OpenAI-compatible registrations and preserve each platform's distinct endpoint, validation, auth, header, timeout and tool-call options.
+- [x] Resolve native chat and dedicated inference adapter platform IDs from their actual class fields and constructor configuration.
+- [x] Resolve all search-only adapters separately from chat adapters and record their platform IDs.
+- [x] Resolve the decision-only adapter registrations and all parameterized decision platform IDs.
+- [x] Resolve parameterized daily gateway and specialist adapter families, including every constructor-supplied platform ID.
+- [x] Resolve speech, voice and transcription adapter identities, including shared implementation modules with distinct platform IDs.
+- [x] Resolve image, video, media and specialist adapter identities without assuming generic chat capabilities.
+- [x] Resolve embedding/reranking and other non-chat adapter identities, including their dedicated validation paths where present.
+- [x] Resolve Cloudflare, ModelScope domestic/international, Pollinations, AI Horde and other dedicated adapter platform identities.
+- [~] Build provider-by-provider golden request/response/streaming/capability/validation fixtures for every dedicated adapter and representative generic adapters; source mapping is complete, but fixtures and runtime tests remain open.
 - [x] Audit all 67 registered migration modules (one baseline + 66 incremental) for first-pass SQL/schema/data effects; refresh the inventory and flag the imported-but-unregistered `20261028_000001_custom_media_endpoint_identity.ts` module in `cloudflare/MIGRATION_INVENTORY.md`.
 - [x] Confirm the current registry count and authoritative order: one legacy baseline plus 66 incremental modules from `DEFAULT_MIGRATIONS` (67 registered total; one additional imported module is not registered).
 - [x] Review all 66 registered incremental migration modules and document schema changes, backfills, data-only updates, triggers, indexes and rollback hazards.
@@ -51,7 +61,7 @@
 - [x] Create a consolidated hosted Worker/local companion feature matrix in `cloudflare/HOSTED_LOCAL_SCOPE_MATRIX.md`.
 - [~] Resolve the open product decisions for local Ollama/Docker companion support, outbound HTTP/SOCKS proxy support and desktop/CLI relationship to the hosted API.
 
-**Small checklist status:** IN PROGRESS — baseline migration/schema/seed behavior, route mounts, direct service dependencies, provider registrations, middleware lifecycle and first-pass dashboard screen/API map are documented. Transitive service/repository tracing, full shared-client API discovery, provider fixtures, catalog identity extraction, scanner execution and hosted-scope classification remain open.
+**Small checklist status:** IN PROGRESS — baseline migration/schema/seed behavior, route mounts, direct service dependencies, provider registrations, middleware lifecycle and first-pass dashboard screen/API map are documented. The effective 124-call-site provider platform-to-adapter map is now complete; golden fixtures, transitive service/repository tracing, full shared-client API discovery, scanner execution and hosted-scope classification remain open.
 
 ## Main objective 2 — Build the Cloudflare runtime shell and preserve the original GUI
 
@@ -268,15 +278,15 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 ## Current execution pointer
 
 **Current main objective:** Main objective 1 — establish the baseline and full migration inventory.
-**Current small checklist:** 1.2 — automated and feature-level inventory. The 67-entry registered migration inventory (plus one imported-but-unregistered migration candidate), 17-table baseline schema manifest, machine-readable historical catalog manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, detailed routing/persistence runtime audit, dashboard first-pass map, shared dashboard component API audit, refreshed provider registration count and provider transport runtime audit are committed. Remaining work includes effective provider platform mapping, provider fixtures, deeper transitive dependency completion, page-level indirect API discovery and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
+**Current small checklist:** 1.2 — automated and feature-level inventory. The 67-entry registered migration inventory (plus one imported-but-unregistered migration candidate), 17-table baseline schema manifest, machine-readable historical catalog manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, detailed routing/persistence runtime audit, dashboard first-pass map, shared dashboard component API audit, refreshed provider registration count and provider transport runtime audit are committed. Remaining work includes provider golden fixtures, deeper transitive dependency completion, page-level indirect API discovery and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
 **Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 67 registered migration modules enumerated and first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
-**Next task:** resolve the effective provider platform-to-adapter map from provider class definitions, then continue page-level dynamic API discovery and provider golden fixtures. The shared shell API audit is complete; page components still need transitive endpoint reconciliation. The historical catalog manifest is committed, and the source registry count is 67 registered migrations plus one imported-but-unregistered candidate. Routing/persistence and provider transport runtime boundaries are documented in their audit files. Worker middleware/runtime tests and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
+**Next task:** continue page-level dynamic API discovery and build provider golden request/response/streaming fixtures now that the effective platform-to-adapter map is resolved. The shared shell API audit is complete; page components still need transitive endpoint reconciliation. The historical catalog manifest is committed, the source provider registry has 124 registration call sites mapped in `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`, and the source registry count is 67 registered migrations plus one imported-but-unregistered candidate. Routing/persistence and provider transport runtime boundaries are documented in their audit files. Worker middleware/runtime tests and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
 **No production deployment has been attempted.**
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 41/160 checklist items (25.6%).
+- **Completed:** 52/171 checklist items (30.4%).
 - **In progress:** 10.
 - **Not started:** 107.
 - **Blocked:** 1.
