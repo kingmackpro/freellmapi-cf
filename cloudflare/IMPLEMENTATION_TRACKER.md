@@ -284,14 +284,15 @@
 
 ### Small checklist 6.1 — Core inference APIs
 - [x] OpenAI chat completions and models for configured OpenAI-compatible providers (including legacy Completions and model list/retrieve endpoints).
-- [ ] OpenAI Responses.
-- [ ] Anthropic Messages.
-- [ ] Gemini / v1beta.
+- [x] OpenAI Responses stateless text/image/function-tool bridge with text streaming; unsupported stateful/reasoning features are tracked separately.
+- [x] Anthropic Messages text/image and non-streaming tool bridge with text SSE; unsupported thinking/streaming tool deltas are tracked separately.
+- [x] Gemini `generateContent`/`streamGenerateContent` text/image/function-call bridge; native Google provider and unsupported safety/thinking settings remain tracked.
 - [x] Ollama-compatible `/api/tags`, `/api/chat` and `/api/generate` bridge for configured upstreams; unsupported modes are documented.
 - [ ] MCP Streamable HTTP.
 
 ### Small checklist 6.2 — Additional API families
-- [ ] Embeddings and reranking.
+- [x] OpenAI-compatible embeddings endpoint for configured upstreams.
+- [ ] Reranking APIs and native provider-specific embedding/reranking adapters.
 - [ ] Search and decision APIs.
 - [x] Moderation for configured OpenAI-compatible upstreams through `/v1/moderations`.
 - [ ] Image/audio/video generation and transcription.
@@ -384,6 +385,20 @@
 - [x] Add pure mapping fixtures and Worker route integration coverage for tags/chat/generate.
 - [x] Add Worker integration coverage for NDJSON streaming and terminal event semantics.
 - [ ] Validate with official Ollama clients and actual Workers runtime.
+### Small checklist 6.1h — OpenAI Responses API bridge
+- [x] Add authenticated `POST /v1/responses` route dispatch through the Worker chat router.
+- [x] Map instructions and string/structured message input into chat messages.
+- [x] Map input text and inline image references.
+- [x] Map function-call and function-call-output history into assistant tool calls/tool messages.
+- [x] Map function tool definitions, tool choice and JSON object/schema output formats.
+- [x] Map max_output_tokens, temperature, top_p, parallel_tool_calls and user metadata.
+- [x] Convert non-streaming chat results into Responses message/function-call output items.
+- [x] Return Responses status, incomplete details, output_text and token usage fields.
+- [x] Translate text-only chat SSE into Responses created/in-progress/output-text/content-part/item/completed events.
+- [x] Explicitly reject stateful previous_response_id, reasoning, truncation/include and streaming function-call deltas.
+- [x] Add pure mapping fixtures and Worker route integration coverage for JSON and text streaming.
+- [ ] Port persisted Responses state, reasoning features, all input/tool item variants and streaming function-call deltas.
+- [ ] Validate with official OpenAI SDK clients and actual Workers runtime.
 ## Main objective 7 — Restore full dashboard/admin feature parity
 
 ### Small checklist 7.1 — Provider and model administration
@@ -475,9 +490,9 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 212/341 checklist items (62.2%).
+- **Completed:** 227/355 checklist items (63.9%).
 - **In progress:** 11.
-- **Not started:** 116.
+- **Not started:** 115.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
