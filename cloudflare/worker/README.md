@@ -15,11 +15,11 @@ npm run build -w client
 
 Wrangler serves `../../client/dist` through Workers Static Assets. SPA deep links fall back to the React entry point. The Worker handles `/health`, `/admin/*`, `/api/*`, `/v1/*`, `/v1beta/*`, and `/mcp/*` before asset fallback.
 
-**Parity warning:** the original React dashboard is now the asset target, but its existing `/api/*` endpoints have not yet been fully implemented by this Worker. The old minimal dashboard HTML is no longer the root UI. Do not treat the original dashboard as fully functional on Cloudflare until the admin API parity checklist is complete.
+**Parity warning:** the original React dashboard is now the asset target, but its existing `/api/*` endpoints have not yet been fully implemented by this Worker. The original React client remains at `/`, while the focused Worker MVP admin console is served separately at `/admin`. The original React dashboard API parity work is still incomplete; use `/admin` for the supported Worker administration workflow.
 
 The client currently derives its API base from Vite `BASE_URL` (normally `/`) and sends its dashboard token as a Bearer token from browser `localStorage`. The current Worker MVP instead exposes `/admin/*` routes and an HttpOnly `flc_session` cookie. These are not yet compatible auth contracts. Unported `/api/*`, `/v1beta/*`, and `/mcp/*` paths now return an explicit JSON `501 not_implemented` response rather than falling through to the SPA HTML; this is diagnostic behavior, not API support.
 
-Open the Worker root URL after the client build and deployment. On first visit, create a dashboard password (12+ characters). The first successful setup permanently claims the dashboard. **Protect a public Worker with Cloudflare Access before first setup if possible**: otherwise, the first person to reach the uninitialized setup page can claim it.
+Open `/admin` on the Worker URL to use the Worker MVP administration console. On first visit, create a dashboard password (12+ characters). The first successful setup permanently claims the dashboard. **Protect a public Worker with Cloudflare Access before first setup if possible**: otherwise, the first person to reach the uninitialized setup page can claim it.
 
 The dashboard includes:
 - Provider listing, enable/disable, deletion and manual provider creation
@@ -30,7 +30,8 @@ The dashboard includes:
 
 ## Supported endpoints
 
-- `GET /` — dashboard
+- `GET /` — original React/Vite client assets (parity incomplete)
+- `GET /admin` — focused Worker MVP administration console
 - `GET /health`
 - `GET /v1/models`
 - `POST /v1/chat/completions` (passes JSON and SSE streaming through)
@@ -39,7 +40,7 @@ The dashboard includes:
 - `POST /admin/api-keys`
 - `POST /admin/import-config`
 
-Each currently supported configured provider must expose an OpenAI-compatible `/chat/completions` endpoint. Provider records persist platform identity, Worker adapter type, and bounded JSON adapter configuration separately. Existing MVP rows are backfilled as custom + openai_compatible; this is metadata groundwork, not native adapter support.
+Each currently supported configured provider must expose an OpenAI-compatible `/chat/completions` endpoint. Provider records persist platform identity, Worker adapter type, and bounded JSON adapter configuration separately. Existing MVP rows are backfilled as custom + openai_compatible. The first native platform batch—Groq, Cerebras, B.AI, AnyAPI, PowerTokens and Mistral—uses the generic OpenAI-compatible transport with canonical endpoint validation; this does not imply support for native Google, Anthropic, Cohere or other provider-specific protocols.
 
 ## Express bridge compatibility probe
 
@@ -85,13 +86,13 @@ The dashboard accepts a `.env` file and parses it locally in the browser. It doe
 
 ## Provider identity and adapter metadata
 
-The Worker stores three distinct values: platform_id (original upstream platform identity), adapter_type (the Worker implementation), and adapter_config_json (bounded non-secret adapter options). The current MVP uses custom + openai_compatible only; API credentials remain encrypted separately.
+The Worker stores three distinct values: platform_id (original upstream platform identity), adapter_type (the Worker implementation), and adapter_config_json (bounded non-secret adapter options). The supported platform IDs are `custom`, `groq`, `cerebras`, `bai`, `anyapi`, `powertokens` and `mistral`; all currently use `openai_compatible`. API credentials remain encrypted separately.
 
-See [PROVIDER_ADAPTER_REGISTRY_DESIGN.md](../PROVIDER_ADAPTER_REGISTRY_DESIGN.md). The schema can represent future native adapters, but none should be selected until its implementation and protocol tests are complete.
+See [PROVIDER_ADAPTER_REGISTRY_DESIGN.md](../PROVIDER_ADAPTER_REGISTRY_DESIGN.md). Only the six listed native platforms are enabled because their chat path uses the generic OpenAI-compatible request contract. Other native adapters remain blocked until their implementation and protocol tests are complete.
 
 ## Configure a provider manually
 
-In the dashboard, choose Providers → Add provider. Supply a provider name, HTTPS base URL, upstream model ID, public alias, and upstream API key.
+Open `/admin`, then choose Providers → Add provider. Select one of the six built-in platforms to auto-fill and lock its canonical HTTPS endpoint, or select Custom to enter your own HTTPS endpoint. Supply the upstream model ID, public alias, and upstream API key.
 
 ## Use the API
 
