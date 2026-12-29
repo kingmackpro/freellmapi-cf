@@ -62,6 +62,13 @@ describe('Gemini generateContent compatibility mapping', () => {
     expect(result.tool_choice).toBe('required');
   });
 
+  it('rejects streaming function-call deltas until their partial arguments are mapped', () => {
+    expect(() => buildChatBodyFromGemini('m', {
+      contents: [{ role: 'user', parts: [{ text: 'lookup' }] }],
+      tools: [{ functionDeclarations: [{ name: 'lookup', parameters: { type: 'object' } }] }],
+    }, true)).toThrow(/Streaming Gemini function-call/);
+  });
+
   it('rejects Gemini safety/thinking settings it cannot faithfully enforce', () => {
     expect(() => buildChatBodyFromGemini('m', {
       contents: [{ role: 'user', parts: [{ text: 'hi' }] }],
