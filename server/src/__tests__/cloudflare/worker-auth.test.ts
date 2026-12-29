@@ -213,6 +213,20 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     const providerRows = await providers.json() as { data: Array<{ id: number; name: string }> };
     const primaryId = providerRows.data.find((provider) => provider.name === 'Primary Provider')?.id;
     expect(primaryId).toBeDefined();
+    const providerDetail = await call('/admin/providers/' + primaryId, 'GET', undefined, adminToken, env);
+    const safeProvider = await providerDetail.json() as Record<string, unknown>;
+    expect(safeProvider).toMatchObject({ name: 'Primary Provider', model: 'vendor/primary' });
+    expect(safeProvider).not.toHaveProperty('api_key_enc');
+    const updatedProvider = await call('/admin/providers/' + primaryId, 'PATCH', {
+      model: 'vendor/primary-v2', api_key: 'rotated-upstream-secret',
+    }, adminToken, env);
+    expect(updatedProvider.status).toBe(200);
+    const afterEdit = await call('/admin/providers/' + primaryId, 'GET', undefined, adminToken, env);
+    expect(await afterEdit.json()).toMatchObject({ model: 'vendor/primary-v2' });
+    const badEndpoint = await call('/admin/providers/' + primaryId, 'PATCH', {
+      base_url: 'http://localhost:11434/v1',
+    }, adminToken, env);
+    expect(badEndpoint.status).toBe(400);
     const reprioritized = await call('/admin/providers/' + primaryId, 'PATCH', { priority: 30 }, adminToken, env);
     expect(reprioritized.status).toBe(200);
     const updatedList = await call('/v1/models', 'GET', undefined, clientKey, env);
