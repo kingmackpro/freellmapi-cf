@@ -302,6 +302,140 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     const admin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
     return json({ email: admin?.email ?? null, authSource: "password", hasLocalPassword: true, reauthenticatedUntilMs: null });
   }
+  if (url.pathname === "/api/auth/change-email" && request.method === "POST") {
+    const sessionHash = await dashboardSessionTokenHash(request, env);
+    if (!sessionHash) return error("Authentication required", 401, "authentication_error");
+    let input: { currentPassword?: unknown; newEmail?: unknown };
+    try { input = await request.json() as { currentPassword?: unknown; newEmail?: unknown }; }
+    catch { return error("Invalid JSON"); }
+    if (typeof input.currentPassword !== "string" || !input.currentPassword) return error("Current password is required");
+    if (typeof input.newEmail !== "string" || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(input.newEmail.trim())) return error("A valid email is required");
+    const newEmail = input.newEmail.trim().toLowerCase();
+    const admin = await env.DB.prepare("SELECT password_salt, password_hash FROM dashboard_admins WHERE id = 1")
+      .first<{ password_salt: string; password_hash: string }>();
+    if (!admin) return error("Authentication required", 401, "authentication_error");
+    const candidate = await passwordHash(input.currentPassword, base64ToBytes(admin.password_salt));
+    if (!equalBytes(new TextEncoder().encode(candidate), new TextEncoder().encode(admin.password_hash))) {
+      const attempt = await consumeDashboardLoginAttempt(env, "reauth:" + sessionHash, 4);
+      if (attempt.blockedUntil !== null) {
+        await env.DB.prepare("DELETE FROM dashboard_sessions WHERE token_hash = ?").bind(sessionHash).run();
+        return error("Too many incorrect attempts. You have been signed out.", 401, "authentication_error");
+      }
+      return error("Current password is incorrect", 403, "invalid_password");
+    }
+    await clearDashboardLoginAttempts(env, "reauth:" + sessionHash);
+    try {
+      await env.DB.prepare("UPDATE dashboard_admins SET email = ? WHERE id = 1").bind(newEmail).run();
+    } catch {
+      return error("An account with that email already exists", 409, "email_taken");
+    }
+    return json({ success: true, email: newEmail });
+  }
+
+  if (url.pathname === "/api/auth/change-password" && request.method === "POST") {
+    const sessionHash = await dashboardSessionTokenHash(request, env);
+    if (!sessionHash) return error("Authentication required", 401, "authentication_error");
+    let input: { currentPassword?: unknown; newPassword?: unknown };
+    try { input = await request.json() as { currentPassword?: unknown; newPassword?: unknown }; }
+    catch { return error("Invalid JSON"); }
+    if (typeof input.currentPassword !== "string" || !input.currentPassword) return error("Current password is required");
+    if (typeof input.newPassword !== "string" || input.newPassword.length < 8) return error("Password must be at least 8 characters");
+    const admin = await env.DB.prepare("SELECT password_salt, password_hash FROM dashboard_admins WHERE id = 1")
+      .first<{ password_salt: string; password_hash: string }>();
+    if (!admin) return error("Authentication required", 401, "authentication_error");
+    const candidate = await passwordHash(input.currentPassword, base64ToBytes(admin.password_salt));
+    if (!equalBytes(new TextEncoder().encode(candidate), new TextEncoder().encode(admin.password_hash))) {
+      const attempt = await consumeDashboardLoginAttempt(env, "reauth:" + sessionHash, 4);
+      if (attempt.blockedUntil !== null) {
+        await env.DB.prepare("DELETE FROM dashboard_sessions WHERE token_hash = ?").bind(sessionHash).run();
+        return error("Too many incorrect attempts. You have been signed out.", 401, "authentication_error");
+      }
+      return error("Current password is incorrect", 403, "invalid_password");
+    }
+    await clearDashboardLoginAttempts(env, "reauth:" + sessionHash);
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const saltText = btoa(String.fromCharCode(...salt));
+    const nextHash = await passwordHash(input.newPassword, salt);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE dashboard_admins SET password_salt = ?, password_hash = ? WHERE id = 1").bind(saltText, nextHash),
+      env.DB.prepare("DELETE FROM dashboard_sessions"),
+      env.DB.prepare("DELETE FROM dashboard_password_resets"),
+    ]);
+    return json({ success: true });
+  }
+
+  if (url.pathname === "/api/auth/forgot-password" && request.method === "POST") {
+    const admin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
+    // Match the original route's non-enumerating response when no account exists.
+    if (!admin) return json({ success: true });
+    const now = Date.now();
+    const reserved = await env.DB.prepare(`
+      INSERT INTO dashboard_password_resets (id, code_hash, expires_at, last_requested_at)
+      VALUES (1, NULL, NULL, ?)
+      ON CONFLICT(id) DO UPDATE SET last_requested_at = excluded.last_requested_at
+      WHERE dashboard_password_resets.last_requested_at <= excluded.last_requested_at - 10000
+      RETURNING id
+    `).bind(now).first<{ id: number }>();
+    if (!reserved) {
+      const previous = await env.DB.prepare("SELECT last_requested_at FROM dashboard_password_resets WHERE id = 1")
+        .first<{ last_requested_at: number }>();
+      const retryAfter = Math.max(1, Math.ceil((10_000 - (now - (previous?.last_requested_at ?? now))) / 1000));
+      return new Response(JSON.stringify({ error: { message: "Too many reset-code requests. Try again later.", type: "rate_limit_error" } }), {
+        status: 429,
+        headers: { ...JSON_HEADERS, ...CORS_HEADERS, "retry-after": String(retryAfter), "cache-control": "no-store" },
+      });
+    }
+    const code = generatePasswordResetCode();
+    const codeHash = await sha256("dashboard-reset:" + code);
+    const saved = await env.DB.prepare("UPDATE dashboard_password_resets SET code_hash = ?, expires_at = ? WHERE id = 1 AND last_requested_at = ?")
+      .bind(codeHash, now + 15 * 60 * 1000, now).run();
+    if (saved.meta.changes > 0) {
+      console.info("[FreeLLMAPI] Password-reset code: " + code);
+      if (admin.email) console.info("[FreeLLMAPI] Account email: " + admin.email);
+      console.info("[FreeLLMAPI] Enter this code on the reset form within 15 minutes.");
+    }
+    return json({ success: true });
+  }
+
+  if (url.pathname === "/api/auth/reset-password" && request.method === "POST") {
+    let input: { resetCode?: unknown; newPassword?: unknown };
+    try { input = await request.json() as { resetCode?: unknown; newPassword?: unknown }; }
+    catch { return error("Invalid JSON"); }
+    if (typeof input.resetCode !== "string" || !input.resetCode.trim()) return error("Reset code is required");
+    if (typeof input.newPassword !== "string" || input.newPassword.length < 8) return error("Password must be at least 8 characters");
+    const now = Date.now();
+    const codeHash = await sha256("dashboard-reset:" + input.resetCode.trim().toUpperCase());
+    const active = await env.DB.prepare("SELECT code_hash, expires_at FROM dashboard_password_resets WHERE id = 1")
+      .first<{ code_hash: string | null; expires_at: number | null }>();
+    if (!active?.code_hash || !active.expires_at || active.expires_at <= now ||
+        !equalBytes(new TextEncoder().encode(codeHash), new TextEncoder().encode(active.code_hash))) {
+      if (active?.expires_at && active.expires_at <= now) {
+        await env.DB.prepare("DELETE FROM dashboard_password_resets WHERE id = 1").run();
+      }
+      return error("Invalid or expired reset code", 403, "authentication_error");
+    }
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const saltText = btoa(String.fromCharCode(...salt));
+    const nextHash = await passwordHash(input.newPassword, salt);
+    // All three statements run in one D1 batch transaction. The session delete
+    // is conditional on the still-active code and ordered before code removal,
+    // so two simultaneous resets cannot both consume the same one-time grant.
+    const results = await env.DB.batch([
+      env.DB.prepare(`UPDATE dashboard_admins SET password_salt = ?, password_hash = ?
+        WHERE id = 1 AND EXISTS (
+          SELECT 1 FROM dashboard_password_resets WHERE id = 1 AND code_hash = ? AND expires_at > ?
+        )`).bind(saltText, nextHash, codeHash, now),
+      env.DB.prepare(`DELETE FROM dashboard_sessions WHERE EXISTS (
+        SELECT 1 FROM dashboard_password_resets WHERE id = 1 AND code_hash = ? AND expires_at > ?
+      )`).bind(codeHash, now),
+      env.DB.prepare("DELETE FROM dashboard_password_resets WHERE id = 1 AND code_hash = ? AND expires_at > ?")
+        .bind(codeHash, now),
+    ]);
+    if ((results[0]?.meta.changes ?? 0) === 0) return error("Invalid or expired reset code", 403, "authentication_error");
+    const updatedAdmin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
+    return issueSession(env, updatedAdmin?.email ?? null);
+  }
+
   if (url.pathname === "/admin/status" && request.method === "GET") {
     const admin = await env.DB.prepare("SELECT id FROM dashboard_admins WHERE id = 1").first();
     const authenticated = admin ? await requireAdmin(request, env) : false;
