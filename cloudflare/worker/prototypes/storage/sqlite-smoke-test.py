@@ -227,7 +227,7 @@ class DashboardPasswordResetSqlTests(unittest.TestCase):
           INSERT INTO dashboard_admins VALUES(1, 'old-salt', 'old-hash');
           INSERT INTO dashboard_sessions VALUES('session-a');
           INSERT INTO dashboard_sessions VALUES('session-b');
-          INSERT INTO dashboard_password_resets VALUES(1, 'valid-code-hash', 1800000900000, 1800000000000);
+          INSERT INTO dashboard_password_resets (id, code_hash, expires_at, last_requested_at) VALUES(1, 'valid-code-hash', 1800000900000, 1800000000000);
         """)
         self.now = 1_800_000_000_000
 
