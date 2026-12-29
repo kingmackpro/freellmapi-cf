@@ -2,6 +2,7 @@ import { fetchProviderWithHeaderTimeout, normalizeHostedProviderBaseUrl } from "
 import { buildOpenAICompatibleRequest, createOpenAICompatibleResponse, shouldFallbackToNextProvider } from "./openai-compatible.js";
 import { providerCooldownMs } from "./provider-cooldown.js";
 import { buildChatBodyFromLegacyCompletion, createLegacyCompletionResponse } from "./legacy-completions.js";
+import { buildChatBodyFromGemini, createGeminiResponse } from "./gemini-compat.js";
 
 export interface Env {
   DB: D1Database;
@@ -98,14 +99,17 @@ async function decryptSecret(env: Env, encrypted: string): Promise<string> {
   return new TextDecoder().decode(plaintext);
 }
 
-async function requireClient(request: Request, env: Env): Promise<boolean> {
-  const token = bearer(request);
+async function requireClientToken(token: string, env: Env): Promise<boolean> {
   if (!token) return false;
   const hash = await sha256(token);
   const row = await env.DB.prepare(
     "SELECT id FROM client_keys WHERE key_hash = ? AND enabled = 1",
   ).bind(hash).first();
   return !!row;
+}
+
+async function requireClient(request: Request, env: Env): Promise<boolean> {
+  return requireClientToken(bearer(request), env);
 }
 
 function cookieValue(request: Request, name: string): string | null {
@@ -566,6 +570,45 @@ async function parseUpstreamErrorBody(response: Response): Promise<unknown> {
   try { return JSON.parse(text); } catch { return text.slice(0, 500); }
 }
 
+function geminiError(message: string, status = 400): Response {
+  const headers = { ...JSON_HEADERS, ...CORS_HEADERS, "cache-control": "no-store" };
+  return new Response(JSON.stringify({
+    error: { code: status, status: status >= 500 ? "INTERNAL" : "INVALID_ARGUMENT", message },
+  }), { status, headers });
+}
+
+async function geminiGenerateContent(
+  request: Request,
+  env: Env,
+  model: string,
+  stream: boolean,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const token = request.headers.get("x-goog-api-key")?.trim() || url.searchParams.get("key") || bearer(request);
+  if (!(await requireClientToken(token, env))) return geminiError("Invalid or missing API key", 401);
+
+  let input: unknown;
+  try { input = await request.json(); }
+  catch { return geminiError("Request body must be valid JSON"); }
+  let chatBody: Record<string, unknown>;
+  try { chatBody = buildChatBodyFromGemini(model, input, stream); }
+  catch (cause) { return geminiError(cause instanceof Error ? cause.message : "Invalid Gemini request"); }
+
+  const headers = new Headers(request.headers);
+  headers.set("authorization", "Bearer " + token);
+  headers.set("content-type", "application/json");
+  headers.delete("x-goog-api-key");
+  const chatRequest = new Request(request.url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(chatBody),
+    signal: request.signal,
+  });
+  const response = await chatCompletions(chatRequest, env);
+  try { return await createGeminiResponse(response); }
+  catch { return geminiError("The upstream returned an invalid Gemini-compatible response", 502); }
+}
+
 async function legacyCompletions(request: Request, env: Env): Promise<Response> {
   let body: Record<string, unknown>;
   try { body = await request.json() as Record<string, unknown>; }
@@ -949,6 +992,12 @@ export default {
     }
     if (url.pathname === "/v1/embeddings" && request.method === "POST") {
       return createEmbeddings(request, env);
+    }
+    const geminiRoute = url.pathname.match(/^\/v1beta\/models\/([^:]+):(generateContent|streamGenerateContent)$/);
+    if (geminiRoute && request.method === "POST") {
+      let model: string;
+      try { model = decodeURIComponent(geminiRoute[1]); } catch { return geminiError("Invalid model identifier"); }
+      return geminiGenerateContent(request, env, model, geminiRoute[2] === "streamGenerateContent");
     }
     if (url.pathname.startsWith("/admin/")) return adminRoute(request, env, url);
 
