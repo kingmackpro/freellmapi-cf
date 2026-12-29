@@ -137,6 +137,22 @@ describe('OpenAI-compatible response golden fixtures', () => {
     expect(copied.has('transfer-encoding')).toBe(false);
   });
 
+  it('preserves complete structured client-error bodies and retry metadata', async () => {
+    const body = JSON.stringify({ error: { message: 'Invalid model parameter', type: 'invalid_request_error', code: 'model_not_found' } });
+    const upstream = new Response(body, {
+      status: 400,
+      statusText: 'Bad Request',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'req_error', 'retry-after': '3' },
+    });
+    const response = createOpenAICompatibleResponse(upstream, 'Example Provider', 'vendor/model-a', {
+      'access-control-allow-origin': '*',
+    });
+    expect(response.status).toBe(400);
+    expect(response.headers.get('retry-after')).toBe('3');
+    expect(response.headers.get('x-request-id')).toBe('req_error');
+    expect(await response.text()).toBe(body);
+  });
+
   it('preserves status and streaming bytes without buffering the body', async () => {
     const chunks = ['data: {"choices":[]}', '\n\n', 'data: [DONE]\n\n'];
     let index = 0;
