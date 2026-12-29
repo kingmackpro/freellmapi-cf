@@ -5,7 +5,7 @@ import { DurableObject } from "cloudflare:workers";
  * It is not bound or used by the production Worker yet.
  */
 function encodeJson(value: unknown): string {
-  const encoded = JSON.stringify(value);
+  const encoded = encodeJson(value);
   if (encoded === undefined) throw new TypeError("Value is not JSON-serializable");
   return encoded;
 }
@@ -37,7 +37,7 @@ export class TenantStoragePrototype extends DurableObject<{}> {
   async putBundle(credentialId: string, encryptedValue: string, modelId: string, providerId: string, config: unknown, settingKey: string, settingValue: unknown, updatedAt: number): Promise<void> {
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(`INSERT INTO provider_credentials (credential_id, encrypted_value, updated_at) VALUES (?, ?, ?) ON CONFLICT(credential_id) DO UPDATE SET encrypted_value = excluded.encrypted_value, updated_at = excluded.updated_at`, credentialId, encryptedValue, updatedAt);
-      this.ctx.storage.sql.exec(`INSERT INTO models (model_id, provider_id, config_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(model_id) DO UPDATE SET provider_id = excluded.provider_id, config_json = excluded.config_json, updated_at = excluded.updated_at`, modelId, providerId, JSON.stringify(config), updatedAt);
+      this.ctx.storage.sql.exec(`INSERT INTO models (model_id, provider_id, config_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(model_id) DO UPDATE SET provider_id = excluded.provider_id, config_json = excluded.config_json, updated_at = excluded.updated_at`, modelId, providerId, encodeJson(config), updatedAt);
       this.ctx.storage.sql.exec(`INSERT INTO settings (setting_key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`, settingKey, encodeJson(settingValue), updatedAt);
     });
   }
@@ -59,7 +59,7 @@ export class TenantStoragePrototype extends DurableObject<{}> {
     this.ctx.storage.sql.exec(`
       INSERT INTO models (model_id, provider_id, config_json, updated_at) VALUES (?, ?, ?, ?)
       ON CONFLICT(model_id) DO UPDATE SET provider_id = excluded.provider_id, config_json = excluded.config_json, updated_at = excluded.updated_at
-    `, id, providerId, JSON.stringify(config), updatedAt);
+    `, id, providerId, encodeJson(config), updatedAt);
   }
 
   async getModel(id: string): Promise<{ id: string; providerId: string; config: unknown; updatedAt: number } | null> {
@@ -73,7 +73,7 @@ export class TenantStoragePrototype extends DurableObject<{}> {
     this.ctx.storage.sql.exec(`
       INSERT INTO settings (setting_key, value_json, updated_at) VALUES (?, ?, ?)
       ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
-    `, key, JSON.stringify(value), updatedAt);
+    `, key, encodeJson(value), updatedAt);
   }
 
   async getSetting(key: string): Promise<unknown | null> {
