@@ -49,3 +49,8 @@ export function parseProviderAdapterSelection(input: {
     value: { platformId: "custom", adapterType: "openai_compatible", config: config as ProviderAdapterConfig, configJson },
   };
 }
+
+/** Runtime dispatch guard: never send an unported native platform to generic transport. */
+export function isSupportedProviderAdapter(platformId: unknown, adapterType: unknown): boolean {
+  return platformId === "custom" && adapterType === "openai_compatible";
+}
