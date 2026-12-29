@@ -250,6 +250,7 @@ export async function createResponsesResponse(response: Response): Promise<Respo
               id, model, created, choices: [{ message: { role: "assistant", content: text }, finish_reason: finalReason }],
               usage,
             });
+            const completedOutput = Array.isArray(completed.output) ? completed.output : [];
             controller.enqueue(event(encoder, "response.output_text.done", {
               type: "response.output_text.done", item_id: "msg_" + id, output_index: 0, content_index: 0, text,
             }));
@@ -258,7 +259,7 @@ export async function createResponsesResponse(response: Response): Promise<Respo
               part: { type: "output_text", text, annotations: [] },
             }));
             controller.enqueue(event(encoder, "response.output_item.done", {
-              type: "response.output_item.done", output_index: 0, item: completed.output[0] ?? {
+              type: "response.output_item.done", output_index: 0, item: completedOutput[0] ?? {
                 id: "msg_" + id, type: "message", status: "completed", role: "assistant", content: [],
               },
             }));
@@ -292,6 +293,7 @@ export async function createResponsesResponse(response: Response): Promise<Respo
             id, model, created, choices: [{ message: { role: "assistant", content: text }, finish_reason: finalReason }],
             usage,
           });
+          const completedOutput = Array.isArray(completed.output) ? completed.output : [];
           controller.enqueue(event(encoder, "response.output_text.done", {
             type: "response.output_text.done", item_id: "msg_" + id, output_index: 0, content_index: 0, text,
           }));
