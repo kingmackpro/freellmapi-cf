@@ -294,6 +294,12 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
   if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
 
 
+  if (url.pathname === "/admin/overview" && request.method === "GET") {
+    const providers = await env.DB.prepare("SELECT COUNT(*) AS count FROM providers").first<{ count: number }>();
+    const keys = await env.DB.prepare("SELECT COUNT(*) AS count FROM client_keys WHERE enabled = 1").first<{ count: number }>();
+    return json({ providers: providers?.count ?? 0, apiKeys: keys?.count ?? 0 });
+  }
+
   if (url.pathname === "/admin/import-config" && request.method === "POST") {
     let input: { config?: Record<string, unknown> };
     try { input = await request.json() as { config?: Record<string, unknown> }; }
