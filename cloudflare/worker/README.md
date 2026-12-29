@@ -132,7 +132,7 @@ The Worker MVP's chat path now uses `src/provider-transport.ts` rather than call
 - Rejects embedded URL credentials, query strings and fragments.
 - Does not follow redirects; a redirect is rejected instead of being followed to an unvalidated destination.
 - Applies a 30-second response-header deadline and passes the downstream request abort signal to the upstream fetch.
-- Returns upstream response bodies as streams; this first implementation does not yet add a separate mid-stream inactivity watchdog.
+- Returns upstream response bodies as streams with a pull-aware 90-second mid-stream inactivity watchdog; downstream cancellation cancels the upstream reader.
 
 This is **not a complete SSRF/DNS-rebinding defense**. Hostname checks cannot prove what IP a hostname resolves to at connection time. A production hosted deployment still needs verified Cloudflare connection-time egress controls or a tightly scoped authenticated relay before treating arbitrary custom provider hosts as fully safe. Private/local endpoints and HTTP/SOCKS proxy configurations are intentionally not supported by this hosted path; those require a separately authenticated local companion.
 
