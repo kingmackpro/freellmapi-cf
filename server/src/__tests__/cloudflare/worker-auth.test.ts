@@ -203,6 +203,16 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     const detail = await call('/v1/models/public%2Fmodel', 'GET', undefined, clientKey, env);
     expect(detail.status).toBe(200);
     expect(await detail.json()).toMatchObject({ id: 'public/model', object: 'model', created: 0, owned_by: 'Primary Provider' });
+
+    const providers = await call('/admin/providers', 'GET', undefined, adminToken, env);
+    const providerRows = await providers.json() as { data: Array<{ id: number; name: string }> };
+    const primaryId = providerRows.data.find((provider) => provider.name === 'Primary Provider')?.id;
+    expect(primaryId).toBeDefined();
+    const reprioritized = await call('/admin/providers/' + primaryId, 'PATCH', { priority: 30 }, adminToken, env);
+    expect(reprioritized.status).toBe(200);
+    const updatedList = await call('/v1/models', 'GET', undefined, clientKey, env);
+    const updatedCatalog = await updatedList.json() as { data: Array<{ owned_by: string }> };
+    expect(updatedCatalog.data[0].owned_by).toBe('Fallback Provider');
   });
 
   it('lists API keys without hashes and supports disable, re-enable and revoke', async () => {
