@@ -380,3 +380,18 @@ Stateful `previous_response_id`, reasoning configuration, truncation/include
 options and streaming function-call deltas are explicitly unsupported rather
 than silently simulated. The bridge does not persist Responses objects. Golden
 fixtures and Worker route tests are committed but have not been executed.
+
+
+### Durable client API rate limits
+
+Migration `0008_client_api_rate_limits.sql` adds an atomic D1 request window per
+client API key. The default is 120 requests per minute; operators can set the
+Worker variable `CLIENT_RPM_LIMIT` to an integer from 1 to 10,000. Invalid
+values fall back to the safe default. The request counter is keyed by a
+one-way SHA-256 digest of the client key, resets after the 60-second window,
+and returns HTTP 429 with `Retry-After` when the configured limit is exceeded.
+The same limit is shared across chat, Responses, legacy Completions, embeddings,
+moderation, Gemini, Anthropic, Ollama and model-catalog requests that use the
+client credential. This is a simple per-key RPM ceiling; token-per-minute,
+daily request/token budgets, concurrency leases and provider-specific quota
+pools remain unported.
