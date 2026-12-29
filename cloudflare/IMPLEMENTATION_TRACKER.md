@@ -48,7 +48,7 @@
 - [x] Configure SPA fallback for deep links.
 - [x] Configure Worker-first routing for health, admin, API and protocol paths.
 - [x] Remove the embedded MVP dashboard from the root production path.
-- [~] Port original dashboard authentication contract — added `/api/auth/status`, `/setup`, `/login`, `/logout`, and `/me` with Bearer-token session responses and D1-backed token hashes; added the email migration, corrected login handler/email validation, and require the `SETUP_CODE` Worker secret for public first-run setup. Still pending browser integration, durable lockout/rate-limit parity, password/email changes, reset flows, OIDC, desktop session behavior and runtime verification.
+- [~] Port original dashboard authentication contract — added `/api/auth/status`, `/setup`, `/login`, `/logout`, and `/me` with Bearer-token session responses and D1-backed token hashes; added the email migration, corrected login handler/email validation, aligned `/status` and setup response fields/status, and require the `SETUP_CODE` Worker secret for public first-run setup. Still pending browser integration, durable lockout/rate-limit parity, password/email changes, reset flows, OIDC, desktop session behavior and runtime verification.
 - [ ] Verify asset serving with Wrangler locally (not yet run; CI validation is deferred).
 - [~] Make missing `/api/*`, `/v1beta/*`, and `/mcp/*` routes fail explicitly as JSON `501 not_implemented` instead of incorrectly receiving SPA `index.html`; full original dashboard `/api/*` contract remains unimplemented.
 
