@@ -82,14 +82,19 @@ export function buildChatBodyFromResponses(input: unknown): JsonRecord {
   if (!messages.length) throw new TypeError("Responses input must not be empty");
 
   const output: JsonRecord = { model: body.model, messages, stream: body.stream === true };
-  if (body.max_output_tokens !== undefined) output.max_tokens = body.max_output_tokens;
+  if (body.max_output_tokens !== undefined) {
+    if (!Number.isSafeInteger(body.max_output_tokens) || Number(body.max_output_tokens) < 1) throw new TypeError("max_output_tokens must be a positive integer");
+    output.max_tokens = body.max_output_tokens;
+  }
   for (const field of ["temperature", "top_p", "parallel_tool_calls", "user"] as const) {
     if (body[field] !== undefined) output[field] = body[field];
   }
   if (Array.isArray(body.tools)) {
     output.tools = body.tools.flatMap((raw) => {
       const tool = record(raw);
-      if (!tool || tool.type !== "function" || typeof tool.name !== "string") return [];
+      if (!tool) throw new TypeError("Responses tool entries must be objects");
+      if (tool.type !== "function") throw new TypeError("Only function tools are supported by this compatibility bridge");
+      if (typeof tool.name !== "string") throw new TypeError("Function tools require a name");
       return [{
         type: "function",
         function: {
@@ -100,7 +105,12 @@ export function buildChatBodyFromResponses(input: unknown): JsonRecord {
       }];
     });
   }
-  if (body.tool_choice !== undefined) output.tool_choice = body.tool_choice;
+  if (body.tool_choice !== undefined) {
+    const choice = record(body.tool_choice);
+    output.tool_choice = choice?.type === "function" && typeof choice.name === "string"
+      ? { type: "function", function: { name: choice.name } }
+      : body.tool_choice;
+  }
   const text = record(body.text);
   const format = record(text?.format);
   if (format?.type === "json_object") output.response_format = { type: "json_object" };
@@ -197,7 +207,7 @@ export async function createResponsesResponse(response: Response): Promise<Respo
   let ended = false;
   let started = false;
   let text = "";
-  let id = "resp_worker";
+  const id = "resp_" + crypto.randomUUID().replace(/-/g, "");
   let model = headers.get("x-freellmapi-model") ?? "";
   let created = Math.floor(Date.now() / 1000);
   let finalReason = "stop";
@@ -259,9 +269,7 @@ export async function createResponsesResponse(response: Response): Promise<Respo
           }
           try {
             const chunk = record(JSON.parse(data)) ?? {};
-            if (typeof chunk.id === "string") id = responseId(chunk.id);
             if (typeof chunk.model === "string") model = chunk.model;
-            if (typeof chunk.created === "number") created = chunk.created;
             usage = record(chunk.usage) ?? usage;
             const choices = Array.isArray(chunk.choices) ? chunk.choices : [];
             const first = record(choices[0]) ?? {};
