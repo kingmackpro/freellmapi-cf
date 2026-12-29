@@ -52,11 +52,11 @@ npm install
 npx wrangler dev --config wrangler.express-spike.toml
 ```
 
-Then request `GET /__bridge/health`. Once the implementation is ready, add a CI job to bundle this probe with Wrangler's `--dry-run` and start it under `wrangler dev --local` to request `/__bridge/health`. CI is intentionally deferred while implementation is in progress.
+Then request `GET /__bridge/health`. The GitHub Actions workflow currently validates SQL smoke suites, Worker typechecking, and protocol regression tests. Wrangler bundle and local runtime checks remain separate outstanding validation gates.
 
 ## CI checks
 
-GitHub Actions validation is intentionally postponed until the Cloudflare implementation is developed. The planned checks are the original React dashboard build, Worker typecheck, Wrangler bundle validation, and local runtime smoke tests. Do not treat these checks as currently configured or passing.
+The Cloudflare Worker validation GitHub Actions workflow runs dependency-free storage/auth SQL smoke tests, the ordered Worker D1 migration tests, Worker TypeScript checking, and Cloudflare protocol regression tests. These SQLite checks do not replace Wrangler/D1 runtime verification. Check the actual workflow result rather than inferring success from the workflow file.
 
 ## Deploy
 
