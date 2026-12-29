@@ -94,6 +94,18 @@ describe('OpenAI Responses compatibility mapping', () => {
     });
   });
 
+  it('finishes the Responses lifecycle when the upstream closes without a [DONE] marker', async () => {
+    const finalChunk = 'data: {"id":"chatcmpl_eof","created":1,"model":"model-x","choices":[{"delta":{"content":"tail"},"finish_reason":null}]}';
+    const response = await createResponsesResponse(new Response(finalChunk, {
+      headers: { 'content-type': 'text/event-stream' },
+    }));
+    const text = await response.text();
+    expect(text).toContain('event: response.output_text.done');
+    expect(text).toContain('event: response.content_part.done');
+    expect(text).toContain('event: response.output_item.done');
+    expect(text).toContain('event: response.completed');
+  });
+
   it('converts chat SSE into Responses text delta lifecycle events', async () => {
     const source = [
       'data: {"id":"chatcmpl_stream","created":1,"model":"model-x","choices":[{"delta":{"content":"hello"},"finish_reason":null}]}',
