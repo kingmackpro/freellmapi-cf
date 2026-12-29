@@ -10,7 +10,7 @@ export interface PrototypeRequestLog {
 }
 
 function encodeJson(value: unknown): string {
-  const encoded = JSON.stringify(value);
+  const encoded = encodeJson(value);
   if (encoded === undefined) throw new TypeError("Value is not JSON-serializable");
   return encoded;
 }
@@ -48,7 +48,7 @@ export class D1StoragePrototype {
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(tenant_id, model_id) DO UPDATE SET
         provider_id = excluded.provider_id, config_json = excluded.config_json, updated_at = excluded.updated_at
-    `).bind(tenantId, model.id, model.providerId, JSON.stringify(model.config), model.updatedAt).run();
+    `).bind(tenantId, model.id, model.providerId, encodeJson(model.config), model.updatedAt).run();
   }
 
   async getModel(tenantId: string, id: string): Promise<PrototypeModel | null> {
@@ -64,7 +64,7 @@ export class D1StoragePrototype {
       INSERT INTO prototype_settings (tenant_id, setting_key, value_json, updated_at) VALUES (?, ?, ?, ?)
       ON CONFLICT(tenant_id, setting_key) DO UPDATE SET
         value_json = excluded.value_json, updated_at = excluded.updated_at
-    `).bind(tenantId, key, JSON.stringify(value), updatedAt).run();
+    `).bind(tenantId, key, encodeJson(value), updatedAt).run();
   }
 
   async getSetting<T>(tenantId: string, key: string): Promise<T | null> {
