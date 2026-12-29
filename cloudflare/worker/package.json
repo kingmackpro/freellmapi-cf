@@ -1,0 +1,18 @@
+{
+  "name": "@freellmapi/cloudflare-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler deploy",
+    "db:create": "wrangler d1 create freellmapi-cloud",
+    "db:migrate:local": "wrangler d1 migrations apply freellmapi-cloud --local",
+    "db:migrate:remote": "wrangler d1 migrations apply freellmapi-cloud --remote"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20261229.0",
+    "typescript": "^5.8.3",
+    "wrangler": "^4.0.0"
+  }
+}
