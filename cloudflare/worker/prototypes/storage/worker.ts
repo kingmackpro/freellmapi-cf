@@ -21,6 +21,9 @@ export { TenantStoragePrototype };
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (!["localhost", "127.0.0.1", "::1"].includes(url.hostname)) {
+      return json({ error: "The storage comparison harness is local-development only." }, 403);
+    }
     if (url.pathname === "/health") return json({ ok: true, prototype: "storage-comparison" });
     if (request.method !== "POST" || url.pathname !== "/compare") {
       return json({ error: "POST /compare expected" }, 404);
@@ -33,6 +36,9 @@ export default {
     if (!tenantId) return json({ error: "tenantId must be 1-128 characters" }, 400);
     if (input.backend !== "d1" && input.backend !== "do") return json({ error: "backend must be d1 or do" }, 400);
     const operation = input.operation ?? "roundtrip";
+    if (operation !== "roundtrip" && operation !== "cooldown-race" && operation !== "atomic-rollback") {
+      return json({ error: "operation must be roundtrip, cooldown-race, or atomic-rollback" }, 400);
+    }
     const started = performance.now();
     const now = Date.now();
     const suffix = crypto.randomUUID();
@@ -46,8 +52,7 @@ export default {
         const rolledBack = await store.verifyAtomicRollback(tenantId, "rollback-" + suffix, now);
         return json({ backend: "d1", operation, rolledBack, durationMs: performance.now() - started });
       }
-
-    if (operation === "cooldown-race") {
+      if (operation === "cooldown-race") {
         const count = Number.isInteger(input.concurrency) ? Math.min(100, Math.max(1, Number(input.concurrency))) : 20;
         const claims = await Promise.all(Array.from({ length: count }, () =>
           store.claimCooldown(tenantId, `race-${suffix}`, now, now + 30_000)
