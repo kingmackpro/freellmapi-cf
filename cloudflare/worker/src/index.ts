@@ -309,7 +309,7 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     try { input = await request.json() as { currentPassword?: unknown; newEmail?: unknown }; }
     catch { return error("Invalid JSON"); }
     if (typeof input.currentPassword !== "string" || !input.currentPassword) return error("Current password is required");
-    if (typeof input.newEmail !== "string" || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(input.newEmail.trim())) return error("A valid email is required");
+    if (typeof input.newEmail !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.newEmail.trim())) return error("A valid email is required");
     const newEmail = input.newEmail.trim().toLowerCase();
     const admin = await env.DB.prepare("SELECT password_salt, password_hash FROM dashboard_admins WHERE id = 1")
       .first<{ password_salt: string; password_hash: string }>();
