@@ -49,9 +49,11 @@ export default {
         ));
         return json({ backend: "d1", operation, attempts: count, winners: claims.filter(Boolean).length, durationMs: performance.now() - started });
       }
-      await store.putCredential(tenantId, { id: credentialId, encryptedValue: "prototype-ciphertext-only", updatedAt: now });
-      await store.putModel(tenantId, { id: modelId, providerId: credentialId, config: { enabled: true, supportsStreaming: true }, updatedAt: now });
-      await store.putSetting(tenantId, "prototype.mode", { value: "comparison" }, now);
+      await store.putBundle(tenantId,
+        { id: credentialId, encryptedValue: "prototype-ciphertext-only", updatedAt: now },
+        { id: modelId, providerId: credentialId, config: { enabled: true, supportsStreaming: true }, updatedAt: now },
+        "prototype.mode", { value: "comparison" }, now
+      );
       const claimed = await store.claimCooldown(tenantId, credentialId, now, now + 30_000);
       await store.recordRequestLog(tenantId, { requestId, modelId, providerId: credentialId, statusCode: 200, durationMs: Math.round(performance.now() - started), createdAt: Date.now() });
       const [credential, model, setting] = await Promise.all([
@@ -69,9 +71,8 @@ export default {
       ));
       return json({ backend: "do", operation, attempts: count, winners: claims.filter(Boolean).length, durationMs: performance.now() - started });
     }
-    await store.putCredential(credentialId, "prototype-ciphertext-only", now);
-    await store.putModel(modelId, credentialId, { enabled: true, supportsStreaming: true }, now);
-    await store.putSetting("prototype.mode", { value: "comparison" }, now);
+    await store.putBundle(credentialId, "prototype-ciphertext-only", modelId, credentialId,
+      { enabled: true, supportsStreaming: true }, "prototype.mode", { value: "comparison" }, now);
     const claimed = await store.claimCooldown(credentialId, now, now + 30_000);
     await store.recordRequestLog({ requestId, modelId, providerId: credentialId, statusCode: 200, durationMs: Math.round(performance.now() - started), createdAt: Date.now() });
     const [credential, model, setting] = await Promise.all([
