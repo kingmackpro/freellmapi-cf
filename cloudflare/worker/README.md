@@ -1,21 +1,32 @@
 # FreeLLMAPI Cloudflare Worker
 
-A Cloudflare-native OpenAI-compatible gateway MVP for the FreeLLMAPI project. It runs as a Worker, stores provider configuration in D1, encrypts upstream provider keys with AES-256-GCM, and streams upstream response bodies back to clients.
+A Cloudflare-native OpenAI-compatible gateway MVP with a built-in web dashboard. It runs as a Worker, stores provider configuration in D1, encrypts upstream credentials with AES-256-GCM, and streams upstream response bodies back to clients.
 
-This is a separate Worker implementation, not the full Node/Express dashboard port. The existing Node server, desktop app, and React dashboard are not required to run this API.
+This is a separate Cloudflare implementation, not yet a full port of the original Node/Express server or React dashboard.
+
+## Dashboard
+
+Open the Worker root URL after deployment. On first visit, create a dashboard password (12+ characters). The first successful setup permanently claims the dashboard. **Protect a public Worker with Cloudflare Access before first setup if possible**: otherwise, the first person to reach the uninitialized setup page can claim it.
+
+The dashboard includes:
+- Provider listing, enable/disable, deletion and manual provider creation
+- Client API key creation (shown once)
+- First-run password setup and login using an HttpOnly, Secure, SameSite=Strict session cookie
+- A browser-side .env reader and import preview
+- Import of `customProviders` from `FREEAPI_CONFIG_JSON`
 
 ## Supported endpoints
 
+- `GET /` — dashboard
 - `GET /health`
 - `GET /v1/models`
 - `POST /v1/chat/completions` (passes JSON and SSE streaming through)
-- `GET /admin/providers`
-- `POST /admin/providers`
-- `PATCH /admin/providers/:id`
-- `DELETE /admin/providers/:id`
+- `GET /admin/status`, `POST /admin/setup`, `POST /admin/login`, `POST /admin/logout`
+- `GET /admin/providers`, `POST /admin/providers`, `PATCH /admin/providers/:id`, `DELETE /admin/providers/:id`
 - `POST /admin/api-keys`
+- `POST /admin/import-config`
 
-The API is OpenAI chat-completions compatible. Each configured provider must expose an OpenAI-compatible `/chat/completions` endpoint.
+Each configured provider must expose an OpenAI-compatible `/chat/completions` endpoint.
 
 ## Deploy
 
@@ -24,46 +35,30 @@ Run these commands from `cloudflare/worker`:
 1. Install dependencies: `npm install`
 2. Create the D1 database: `npm run db:create`
 3. Copy the returned database ID into `wrangler.toml` (replace `REPLACE_WITH_D1_DATABASE_ID`).
-4. Apply the schema locally: `npm run db:migrate:local`
-5. Apply the schema remotely: `npm run db:migrate:remote`
-6. Generate a 32-byte encryption key and base64-encode it. For example, with Node.js:
+4. Apply migrations locally: `npm run db:migrate:local`
+5. Apply migrations remotely: `npm run db:migrate:remote`
+6. (Recommended for production) Generate a 32-byte encryption key and base64-encode it:
    `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
-7. Set secrets:
-   - `npx wrangler secret put ADMIN_TOKEN`
-   - `npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY`
-8. Test locally: `npm run dev`
+7. (Recommended) Set the key as a Worker secret: `npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY`. If omitted, first-run setup generates a key and stores it in D1. This is convenient for initial testing, but a separately managed Worker secret provides better separation from the encrypted provider records.
+8. Start locally: `npm run dev`
 9. Deploy: `npm run deploy`
+10. Visit the Worker URL and create your dashboard password immediately. For a public production endpoint, protect the Worker with Cloudflare Access before the initial setup.
 
-Do not commit either secret. Keep a secure backup of `CREDENTIAL_ENCRYPTION_KEY`: losing it makes stored provider credentials undecryptable.
+No pre-existing admin token is required. The dashboard admin password is created during first-run setup. An optional `ADMIN_TOKEN` Worker secret remains supported for direct admin API access.
 
-## Configure a provider
+## Import existing configuration
 
-Use the admin token as a Bearer token:
+The dashboard accepts a `.env` file and parses it locally in the browser. It does not upload the raw file. It currently looks for `FREEAPI_CONFIG_JSON` and imports the `customProviders` entries that the generic Worker can serve.
 
-```bash
-curl -X POST https://YOUR-WORKER.workers.dev/admin/providers \
-  -H "Authorization: Bearer YOUR_ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Provider name",
-    "base_url": "https://api.example.com/v1",
-    "model": "upstream-model-id",
-    "model_alias": "my-model",
-    "api_key": "UPSTREAM_PROVIDER_KEY",
-    "priority": 10
-  }'
-```
+**Important migration limitation:** in a standard FreeLLMAPI install, provider credentials are generally stored in `server/data/freeapi.db`, encrypted using `ENCRYPTION_KEY`. They are not normally stored in `.env`. The `.env` file usually contains runtime settings. Native provider entries from the `keys` array are not imported by this generic Worker yet because the original provider-specific adapters have not been ported. To migrate all your existing provider keys and settings, a secure SQLite database/config migration is still needed.
 
-Create a client API key:
+## Configure a provider manually
 
-```bash
-curl -X POST https://YOUR-WORKER.workers.dev/admin/api-keys \
-  -H "Authorization: Bearer YOUR_ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"label":"my application"}'
-```
+In the dashboard, choose Providers → Add provider. Supply a provider name, HTTPS base URL, upstream model ID, public alias, and upstream API key.
 
-The returned client key is shown only once. Use it as a normal OpenAI API key:
+## Use the API
+
+Create a client API key from the dashboard, then use it as a normal OpenAI API key:
 
 ```bash
 curl https://YOUR-WORKER.workers.dev/v1/chat/completions \
@@ -78,10 +73,9 @@ curl https://YOUR-WORKER.workers.dev/v1/chat/completions \
 
 ## Current MVP limitations
 
-- Provider adapters are generic OpenAI-compatible HTTP endpoints. The original FreeLLMAPI's provider-specific adapters are not yet ported.
-- Only chat completions and model listing are implemented; Responses, Anthropic, Gemini, Ollama, media, embeddings, dashboard, quota polling, and advanced routing remain future work.
+- Provider adapters are generic OpenAI-compatible HTTP endpoints. The original FreeLLMAPI provider-specific adapters are not yet ported.
+- Only chat completions and model listing are implemented; Responses, Anthropic, Gemini, Ollama, media, embeddings, quota polling, usage analytics, per-client rate limits and the full dashboard remain future work.
 - Fallback tries configured providers in priority order after network errors, HTTP 429, and upstream 5xx responses. Non-retryable upstream 4xx responses are returned directly.
-- Usage analytics, per-client rate limits, and detailed provider health checks are not implemented yet.
-- Restrict provider registration to trusted admins. Do not expose the admin token or provider credentials to browser code.
-
-This is an initial deployable API foundation, not yet a feature-complete replacement for the original FreeLLMAPI.
+- The first-run setup endpoint is first-claim-wins. Use Cloudflare Access to restrict access before initializing a publicly reachable Worker.
+- If the encryption key is generated into D1, keep the D1 database protected and export a secure backup. Prefer a Worker secret for production and retain a backup of that secret.
+- Never commit provider credentials, admin passwords, API keys or encryption secrets.
