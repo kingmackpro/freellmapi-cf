@@ -8,6 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "worker" / "migrations"
 WORKER_ENTRY = ROOT / "worker" / "src" / "index.ts"
+DASHBOARD = ROOT / "worker" / "src" / "dashboard.ts"
 SUPPORTED = ("custom", "groq", "cerebras", "bai", "anyapi", "powertokens", "mistral")
 
 
@@ -64,10 +65,18 @@ class WorkerProviderDispatchTests(unittest.TestCase):
         expected = "platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral')"
         self.assertGreaterEqual(source.count(expected), 5)
 
-    def test_provider_creation_checks_registered_platform_endpoint(self):
+    def test_provider_creation_checks_registered_platform_endpoint_and_admin_route(self):
         source = WORKER_ENTRY.read_text(encoding="utf-8")
+        self.assertIn('import { DASHBOARD_HTML } from "./dashboard.js";', source)
+        self.assertIn('url.pathname === "/admin" || url.pathname === "/admin/"', source)
         self.assertIn("isCanonicalProviderBaseUrl(adapterSelection.value.platformId, normalizedUrl)", source)
         self.assertIn("adapterSelection.value.platformId, adapterSelection.value.configJson", source)
+
+    def test_dashboard_exposes_the_same_six_platform_choices(self):
+        source = DASHBOARD.read_text(encoding="utf-8")
+        for platform in SUPPORTED[1:]:
+            self.assertIn(f'value="{platform}"', source)
+        self.assertIn("platform_id:$('pplatform').value", source)
 
 
 if __name__ == "__main__":
