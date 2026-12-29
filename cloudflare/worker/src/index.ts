@@ -4,6 +4,7 @@ import { providerCooldownMs } from "./provider-cooldown.js";
 import { buildChatBodyFromLegacyCompletion, createLegacyCompletionResponse } from "./legacy-completions.js";
 import { buildChatBodyFromGemini, createGeminiResponse } from "./gemini-compat.js";
 import { buildChatBodyFromAnthropic, createAnthropicResponse } from "./anthropic-compat.js";
+import { buildChatBodyFromOllama, createOllamaResponse } from "./ollama-compat.js";
 
 export interface Env {
   DB: D1Database;
@@ -569,6 +570,46 @@ async function clearProviderCooldown(env: Env, providerId: number): Promise<void
 async function parseUpstreamErrorBody(response: Response): Promise<unknown> {
   const text = await response.text();
   try { return JSON.parse(text); } catch { return text.slice(0, 500); }
+}
+
+async function ollamaRequest(request: Request, env: Env, generate = false): Promise<Response> {
+  const token = bearer(request);
+  if (!(await requireClientToken(token, env))) return json({ error: "Invalid or missing API key" }, 401);
+  let input: unknown;
+  try { input = await request.json(); }
+  catch { return json({ error: "Request body must be valid JSON" }, 400); }
+  let chatBody: Record<string, unknown>;
+  try { chatBody = buildChatBodyFromOllama(input, generate); }
+  catch (cause) { return json({ error: cause instanceof Error ? cause.message : "Invalid Ollama request" }, 400); }
+  const headers = new Headers(request.headers);
+  headers.set("authorization", "Bearer " + token);
+  headers.set("content-type", "application/json");
+  const chatRequest = new Request(request.url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(chatBody),
+    signal: request.signal,
+  });
+  const response = await chatCompletions(chatRequest, env);
+  try { return await createOllamaResponse(response, generate); }
+  catch { return json({ error: "The upstream returned an invalid Ollama response" }, 502); }
+}
+
+async function ollamaTags(request: Request, env: Env): Promise<Response> {
+  if (!(await requireClient(request, env))) return json({ error: "Invalid or missing API key" }, 401);
+  const { results } = await env.DB.prepare(
+    "SELECT model_alias, model, name FROM providers WHERE enabled = 1 GROUP BY model_alias ORDER BY MIN(priority), MIN(id)",
+  ).all<{ model_alias: string; model: string; name: string }>();
+  return json({
+    models: results.map((row) => ({
+      name: row.model_alias,
+      model: row.model_alias,
+      modified_at: new Date(0).toISOString(),
+      size: 0,
+      digest: "",
+      details: { format: "api", family: "openai-compatible", parameter_size: "", quantization_level: "" },
+    })),
+  });
 }
 
 function anthropicError(message: string, status = 400): Response {
@@ -1160,6 +1201,15 @@ export default {
     }
     if (url.pathname === "/v1/messages" && request.method === "POST") {
       return anthropicMessages(request, env);
+    }
+    if (url.pathname === "/api/tags" && request.method === "GET") {
+      return ollamaTags(request, env);
+    }
+    if (url.pathname === "/api/chat" && request.method === "POST") {
+      return ollamaRequest(request, env, false);
+    }
+    if (url.pathname === "/api/generate" && request.method === "POST") {
+      return ollamaRequest(request, env, true);
     }
     if (url.pathname === "/v1/embeddings" && request.method === "POST") {
       return createEmbeddings(request, env);
