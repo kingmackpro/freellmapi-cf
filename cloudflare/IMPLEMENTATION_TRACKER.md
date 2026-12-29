@@ -15,14 +15,20 @@
 - [x] Identify major Node-only runtime assumptions: synchronous SQLite, filesystem persistence, process lifecycle, timers, native image processing and proxy agents.
 - [x] Write the architecture classification and ordered porting phases in `cloudflare/PORTING.md`.
 - [x] Create this master tracker with explicit status semantics.
-- [ ] Run an automated source-level runtime dependency scan and review its output.
+
+**Small checklist status:** COMPLETE — repository baseline and architecture plan are documented.
+
+### Small checklist 1.2 — Automated and feature-level inventory
+- [x] Add the first-pass scanner at `cloudflare/scripts/audit-runtime.mjs`.
+- [!] Execute the scanner in this working environment — blocked because the repository could not be cloned (network DNS unavailable); the script is committed but its findings have not been generated.
+- [ ] Run the scanner in a network-enabled checkout and review false positives/false negatives.
 - [ ] Produce a route → service → repository dependency map.
 - [ ] Produce a provider transport/capability inventory.
 - [ ] Audit all 68 migration files for SQL features, schema changes and data effects.
 - [ ] Map every dashboard screen to its API dependencies.
 - [ ] Confirm hosted scope and explicitly classify local-only features.
 
-**Small checklist status:** PARTIALLY COMPLETE — baseline/documentation tasks complete; detailed automated inventories remain open.
+**Small checklist status:** IN PROGRESS — scanner created; execution blocked in this environment; remaining inventories open.
 
 ## Main objective 2 — Build the Cloudflare runtime shell and preserve the original GUI
 
@@ -38,11 +44,13 @@
 
 ### Small checklist 2.2 — Original React asset integration
 - [ ] Build the existing Vite client from the monorepo.
-- [ ] Configure Workers Static Assets to serve the generated client build.
-- [ ] Preserve SPA navigation and deep links.
-- [ ] Route `/api`, `/v1`, `/v1beta`, `/mcp` and auth callbacks to the backend.
-- [ ] Remove the embedded MVP dashboard from the production path (keep only if useful for isolated tests).
+- [x] Configure Workers Static Assets to serve the generated client build.
+- [x] Configure SPA fallback for deep links.
+- [x] Configure Worker-first routing for health, admin, API and protocol paths.
+- [x] Remove the embedded MVP dashboard from the root production path.
 - [ ] Verify browser API base URL, auth token behavior and refresh handling.
+- [ ] Verify asset serving with Wrangler locally (not yet run).
+- [ ] Implement the original dashboard's `/api/*` backend contract before declaring the UI functional.
 
 ### Small checklist 2.3 — Runtime shell quality gate
 - [ ] Worker typecheck passes.
@@ -227,8 +235,9 @@ No implementation task has been marked failed yet. A task is marked `[!]` only a
 
 ## Current execution pointer
 
-**Current main objective:** Main objective 1 — baseline and inventory.  
-**Current small checklist:** 1.1 — repository and architecture baseline.  
-**Completed in this pass:** repository/architecture baseline, counts, initial classification, porting plan and tracker.  
-**Next task:** run the automated runtime dependency scan, then continue the route/provider/migration inventories.  
+**Current main objective:** Main objective 2 — build the Cloudflare runtime shell and preserve the original GUI.  
+**Current small checklist:** 2.2 — original React asset integration (in progress).  
+**Completed in this pass:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; README updated with build instructions and a parity warning.  
+**Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.  
+**Next task:** install Worker dependencies, build the client, run Worker typecheck and Wrangler local smoke tests; fix actual errors before proceeding to the Express bridge.  
 **No production deployment has been attempted.**
