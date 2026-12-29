@@ -240,6 +240,14 @@
 - [x] Reject unsafe/local provider URLs at the admin save boundary.
 - [x] Validate provider priority updates as safe integers and reject fractional values.
 - [x] Test provider enable/disable/delete and client-key relabeling in the Worker handler harness.
+- [x] Retrieve a single provider's editable metadata without returning encrypted credentials.
+- [x] Edit provider name, model ID, public alias and validated hosted base URL.
+- [x] Rotate a provider credential by encrypting the replacement before persistence.
+- [x] Reject unsafe provider base URLs on both create and update operations.
+- [x] Update client API-key labels without changing the underlying secret.
+- [x] Validate provider priority changes and ensure catalog ownership/fallback order updates.
+- [x] Add handler tests for provider detail redaction, edits, credential rotation and URL rejection.
+- [x] Add handler tests for client-key list metadata redaction and lifecycle mutations.
 - [ ] Port the original dashboard's full key management, health, quota, proxy and import/export contracts.
 ## Main objective 6 — Port public APIs and streaming protocols
 
@@ -374,7 +382,7 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 120/248 checklist items (48.4%).
+- **Completed:** 128/256 checklist items (50.0%).
 - **In progress:** 11.
 - **Not started:** 115.
 - **Blocked:** 1.
