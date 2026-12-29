@@ -59,7 +59,7 @@ CREATE TABLE providers (
   enabled INTEGER NOT NULL DEFAULT 1, priority INTEGER NOT NULL DEFAULT 100,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
-CREATE TABLE client_keys (
+CREATE TABLE provider_cooldowns (\n  provider_id INTEGER PRIMARY KEY REFERENCES providers(id) ON DELETE CASCADE,\n  cooldown_until INTEGER NOT NULL, status_code INTEGER NOT NULL, retry_after_ms INTEGER NOT NULL, reason TEXT, updated_at INTEGER NOT NULL\n);\nCREATE TABLE client_keys (
   id INTEGER PRIMARY KEY AUTOINCREMENT, key_hash TEXT NOT NULL UNIQUE,
   label TEXT NOT NULL DEFAULT 'API key', enabled INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -355,6 +355,39 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
       user: 'integration-test',
     });
     expect(await response.text()).toBe(upstreamBody);
+  });
+
+  it('persists provider Retry-After cooldowns and skips the unavailable provider on the next request', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Rate Limited Primary', 'cooldown-model', 'vendor/cooldown-a', 10);
+    await addProvider(adminToken, 'Healthy Backup', 'cooldown-model', 'vendor/cooldown-b', 20);
+    const clientKey = await createClientKey(adminToken);
+    const successBody = JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }] });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('{"error":{"message":"slow down","retry_after":120}}', {
+        status: 429, headers: { 'content-type': 'application/json' },
+      }))
+      .mockResolvedValueOnce(new Response(successBody, { headers: { 'content-type': 'application/json' } }));
+    const first = await call('/v1/chat/completions', 'POST', {
+      model: 'cooldown-model', messages: [{ role: 'user', content: 'first' }],
+    }, clientKey, env);
+    expect(first.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    fetchSpy.mockReset();
+    fetchSpy.mockResolvedValueOnce(new Response(successBody, { headers: { 'content-type': 'application/json' } }));
+    const second = await call('/v1/chat/completions', 'POST', {
+      model: 'cooldown-model', messages: [{ role: 'user', content: 'second' }],
+    }, clientKey, env);
+    expect(second.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0][0]).toBe('https://api.example.test/v1/chat/completions');
+    const cooldown = db.prepare("SELECT status_code, retry_after_ms, cooldown_until FROM provider_cooldowns").get() as {
+      status_code: number; retry_after_ms: number; cooldown_until: number;
+    };
+    expect(cooldown.status_code).toBe(429);
+    expect(cooldown.retry_after_ms).toBe(120_000);
+    expect(cooldown.cooldown_until).toBeGreaterThan(Date.now());
   });
 
   it('validates embedding inputs and applies transient provider fallback', async () => {
