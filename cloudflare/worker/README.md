@@ -345,3 +345,22 @@ rewrites the public model alias, preserves the upstream moderation result and
 safe headers, and shares provider fallback/cooldown state with chat and
 embeddings. The route requires an explicit configured model alias; it does not
 silently assume that every provider offers a moderation model.
+
+
+### Ollama API compatibility
+
+The Worker exposes authenticated `GET /api/tags`, `POST /api/chat` and
+`POST /api/generate` for configured OpenAI-compatible upstream models. Chat
+and generate requests map messages/prompts, system text, images, tools (for
+non-streaming calls), JSON format and common generation options into the
+shared chat route. Non-streaming responses are converted to Ollama's response
+shape; streaming OpenAI SSE is translated to newline-delimited JSON with an
+explicit terminal `done` object. The tags endpoint lists configured public
+model aliases without exposing upstream credentials.
+
+This bridge requires the gateway client key in the Bearer header, unlike a
+default local Ollama daemon. Streaming tool-call deltas and Ollama raw/template/
+context modes are explicitly unsupported; `keep_alive` is accepted as a
+stateless no-op. It is an Ollama-compatible API bridge, not a local Ollama
+runtime or native Ollama upstream adapter. Source fixtures and Worker route
+tests are committed but not executed.
