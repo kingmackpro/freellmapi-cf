@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseProviderAdapterSelection } from "../../../../cloudflare/worker/src/provider-adapter.js";
+import { isSupportedProviderAdapter, parseProviderAdapterSelection } from "../../../../cloudflare/worker/src/provider-adapter.js";
 
 describe("Worker provider adapter selection", () => {
   it("defaults existing MVP creation to custom OpenAI-compatible", () => {
@@ -46,5 +46,14 @@ describe("Worker provider adapter selection", () => {
   it("bounds adapter configuration size", () => {
     expect(parseProviderAdapterSelection({ config: { value: "x".repeat(17_000) } }))
       .toMatchObject({ ok: false, code: "invalid_adapter_config" });
+  });
+});
+
+describe("Worker provider adapter dispatch guard", () => {
+  it("routes only the currently implemented custom OpenAI-compatible adapter", () => {
+    expect(isSupportedProviderAdapter("custom", "openai_compatible")).toBe(true);
+    expect(isSupportedProviderAdapter("google", "openai_compatible")).toBe(false);
+    expect(isSupportedProviderAdapter("custom", "google_native")).toBe(false);
+    expect(isSupportedProviderAdapter(null, null)).toBe(false);
   });
 });
