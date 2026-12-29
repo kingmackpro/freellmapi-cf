@@ -38,7 +38,7 @@ The legacy baseline creates 17 core tables:
 | `quirks` | Provider/model behavior quirks |
 | `quirk_targets` | Targets associated with quirks |
 
-The baseline defines 12 named indexes in its SQL, adds eight columns with follow-up ALTER statements, and seeds catalog/settings data using repeatable insert/update operations. The baseline is not a simple schema-only migration: its catalog seed and compatibility updates are behaviorally significant. Its `down` function is intentionally not a normal destructive rollback; inspect that implementation before defining a Cloudflare bootstrap/import policy.
+The baseline defines 12 named indexes in its SQL, adds eight columns with follow-up ALTER statements, and seeds catalog/settings data using repeatable insert/update operations. The baseline is not a simple schema-only migration: its catalog seed and compatibility updates are behaviorally significant. Its `down` function throws an explicit irreversible-migration error and requires restoring from backup; a Cloudflare bootstrap/import policy must preserve that safety boundary.
 
 ## Incremental migration inventory
 
