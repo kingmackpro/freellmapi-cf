@@ -76,3 +76,15 @@ Do not select D1 or Durable Objects until both prototypes pass the same local te
 6. Recovery/backup strategy, migration complexity and operational cost.
 
 Current decision: **OPEN**. D1 remains the likely default for the global relational catalog; Durable Objects remain a candidate for strongly coordinated per-tenant/per-key state if tests justify the extra boundary.
+## Additional correctness probes
+
+The harness also exposes `operation: "atomic-rollback"`. It deliberately writes a credential row, then violates a JSON validity constraint on a model row. Both backends should return `rolledBack: true`, proving the earlier write did not persist.
+
+Example:
+
+```sh
+curl -sS -X POST http://localhost:8787/compare -H 'content-type: application/json' -d '{"backend":"d1","tenantId":"local-test","operation":"atomic-rollback"}'
+curl -sS -X POST http://localhost:8787/compare -H 'content-type: application/json' -d '{"backend":"do","tenantId":"local-test","operation":"atomic-rollback"}'
+```
+
+D1 implements the atomic bundle with `DB.batch()`. The Durable Object uses `ctx.storage.transactionSync()` around synchronous SQL statements. Both are based on the current Cloudflare storage APIs; neither implementation should await provider network I/O inside the transaction.
