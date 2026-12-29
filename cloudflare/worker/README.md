@@ -19,7 +19,7 @@ Wrangler serves `../../client/dist` through Workers Static Assets. SPA deep link
 
 The client currently derives its API base from Vite `BASE_URL` (normally `/`) and sends its dashboard token as a Bearer token from browser `localStorage`. The current Worker MVP instead exposes `/admin/*` routes and an HttpOnly `flc_session` cookie. These are not yet compatible auth contracts. Unported `/api/*`, `/v1beta/*`, and `/mcp/*` paths now return an explicit JSON `501 not_implemented` response rather than falling through to the SPA HTML; this is diagnostic behavior, not API support.
 
-Open `/admin` on the Worker URL to use the Worker MVP administration console. On first visit, create a dashboard password (12+ characters). The first successful setup permanently claims the dashboard. **Protect a public Worker with Cloudflare Access before first setup if possible**: otherwise, the first person to reach the uninitialized setup page can claim it.
+Open `/admin` on the Worker URL to use the Worker MVP administration console. Before first-run setup, configure the `SETUP_CODE` Worker secret. Enter that code, an admin email and a strong password (12+ characters) on the setup screen. The first successful setup permanently claims the dashboard. **Protect a public Worker with Cloudflare Access before first setup if possible**: otherwise, the first person to reach the uninitialized setup page can claim it.
 
 The dashboard includes:
 - Provider listing, enable/disable, deletion and manual provider creation
@@ -71,10 +71,11 @@ Run the client build from the repository root first, then run these commands fro
 6. Apply migrations remotely: `npm run db:migrate:remote`
 6. (Recommended for production) Generate a 32-byte encryption key and base64-encode it:
    `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
-7. (Recommended) Set the key as a Worker secret: `npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY`. If omitted, first-run setup generates a key and stores it in D1. This is convenient for initial testing, but a separately managed Worker secret provides better separation from the encrypted provider records.
-8. Start locally: `npm run dev`
-9. Deploy: `npm run deploy`
-10. Visit the Worker URL and create your dashboard password immediately. For a public production endpoint, protect the Worker with Cloudflare Access before the initial setup.
+7. Set a one-time setup code as a Worker secret: `npx wrangler secret put SETUP_CODE`. Remote first-run setup stays disabled until this secret exists.
+8. (Recommended) Set the key as a Worker secret: `npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY`. If omitted, first-run setup generates a key and stores it in D1. This is convenient for initial testing, but a separately managed Worker secret provides better separation from the encrypted provider records.
+9. Start locally: `npm run dev`
+10. Deploy: `npm run deploy`
+11. Visit `/admin` on the Worker URL and complete first-run setup with the setup code. For a public production endpoint, protect the Worker with Cloudflare Access before the initial setup.
 
 No pre-existing admin token is required. The dashboard admin password is created during first-run setup. An optional `ADMIN_TOKEN` Worker secret remains supported for direct admin API access.
 
