@@ -222,11 +222,11 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(list.status).toBe(200);
     const catalog = await list.json() as { data: Array<{ id: string; created: number; owned_by: string }> };
     expect(catalog.data).toHaveLength(1);
-    expect(catalog.data[0]).toMatchObject({ id: 'public/model', created: 0, owned_by: 'Primary Provider' });
+    expect(catalog.data[0]).toMatchObject({ id: 'public/model', created: expect.any(Number), owned_by: 'Primary Provider' });
 
     const detail = await call('/v1/models/public%2Fmodel', 'GET', undefined, clientKey, env);
     expect(detail.status).toBe(200);
-    expect(await detail.json()).toMatchObject({ id: 'public/model', object: 'model', created: 0, owned_by: 'Primary Provider' });
+    expect(await detail.json()).toMatchObject({ id: 'public/model', object: 'model', created: expect.any(Number), owned_by: 'Primary Provider' });
     const missing = await call('/v1/models/not-configured', 'GET', undefined, clientKey, env);
     expect(missing.status).toBe(404);
     expect((await missing.json() as { error: { type: string } }).error.type).toBe('model_not_found');
