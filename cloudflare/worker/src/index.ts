@@ -410,9 +410,20 @@ export default {
     }
     if (url.pathname.startsWith("/admin/")) return adminRoute(request, env, url);
 
+    // Never let an unported API/protocol route fall through to the SPA HTML.
+    // This makes missing parity explicit instead of returning index.html with
+    // status 200 and causing opaque JSON parse errors in the original client.
+    if (
+      url.pathname === "/api" || url.pathname.startsWith("/api/") ||
+      url.pathname === "/v1" || url.pathname.startsWith("/v1/") ||
+      url.pathname === "/v1beta" || url.pathname.startsWith("/v1beta/") ||
+      url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")
+    ) {
+      return error("This API route has not been ported to the Cloudflare Worker yet.", 501, "not_implemented");
+    }
+
     // The original React/Vite dashboard is served by Workers Static Assets.
-    // API paths are routed to this Worker by wrangler.toml; everything else
-    // falls through to the asset binding, including SPA deep links.
+    // Non-API requests fall through to the asset binding, including SPA deep links.
     return env.ASSETS.fetch(request);
   },
 };
