@@ -278,18 +278,21 @@ export async function createAnthropicResponse(response: Response): Promise<Respo
             } catch { /* Ignore malformed intermediary provider frames. */ }
             continue;
           }
-          if (ended) { controller.close(); return; }
+          if (ended) {
+            if (buffer.trim()) {
+              buffer += "\n";
+              continue;
+            }
+            if (contentBlockStarted) controller.enqueue(sseEvent("content_block_stop", { type: "content_block_stop", index: 0 }, encoder));
+            controller.enqueue(sseEvent("message_delta", { type: "message_delta", delta: { stop_reason: finalStopReason, stop_sequence: null }, usage: { output_tokens: outputTokens } }, encoder));
+            controller.enqueue(sseEvent("message_stop", { type: "message_stop" }, encoder));
+            controller.close();
+            return;
+          }
           const next = await reader.read();
           if (next.done) {
             buffer += decoder.decode();
             ended = true;
-            if (!buffer.trim()) {
-              if (contentBlockStarted) controller.enqueue(sseEvent("content_block_stop", { type: "content_block_stop", index: 0 }, encoder));
-              controller.enqueue(sseEvent("message_delta", { type: "message_delta", delta: { stop_reason: finalStopReason, stop_sequence: null }, usage: { output_tokens: outputTokens } }, encoder));
-              controller.enqueue(sseEvent("message_stop", { type: "message_stop" }, encoder));
-              controller.close();
-              return;
-            }
           } else buffer += decoder.decode(next.value, { stream: true });
         }
       },
