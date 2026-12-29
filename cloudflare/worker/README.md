@@ -39,7 +39,7 @@ The dashboard includes:
 - `POST /admin/api-keys`
 - `POST /admin/import-config`
 
-Each configured provider must expose an OpenAI-compatible `/chat/completions` endpoint.
+Each currently supported configured provider must expose an OpenAI-compatible `/chat/completions` endpoint. Provider records persist platform identity, Worker adapter type, and bounded JSON adapter configuration separately. Existing MVP rows are backfilled as custom + openai_compatible; this is metadata groundwork, not native adapter support.
 
 ## Express bridge compatibility probe
 
@@ -83,6 +83,12 @@ The dashboard accepts a `.env` file and parses it locally in the browser. It doe
 
 **Important migration limitation:** in a standard FreeLLMAPI install, provider credentials are generally stored in `server/data/freeapi.db`, encrypted using `ENCRYPTION_KEY`. They are not normally stored in `.env`. The `.env` file usually contains runtime settings. Native provider entries from the `keys` array are not imported by this generic Worker yet because the original provider-specific adapters have not been ported. To migrate all your existing provider keys and settings, a secure SQLite database/config migration is still needed.
 
+## Provider identity and adapter metadata
+
+The Worker stores three distinct values: platform_id (original upstream platform identity), adapter_type (the Worker implementation), and adapter_config_json (bounded non-secret adapter options). The current MVP uses custom + openai_compatible only; API credentials remain encrypted separately.
+
+See [PROVIDER_ADAPTER_REGISTRY_DESIGN.md](../PROVIDER_ADAPTER_REGISTRY_DESIGN.md). The schema can represent future native adapters, but none should be selected until its implementation and protocol tests are complete.
+
 ## Configure a provider manually
 
 In the dashboard, choose Providers → Add provider. Supply a provider name, HTTPS base URL, upstream model ID, public alias, and upstream API key.
@@ -104,7 +110,7 @@ curl https://YOUR-WORKER.workers.dev/v1/chat/completions \
 
 ## Current MVP limitations
 
-- Provider adapters are generic OpenAI-compatible HTTP endpoints. The original FreeLLMAPI provider-specific adapters are not yet ported.
+- The only enabled Worker adapter is openai_compatible for custom endpoints. Native FreeLLMAPI platform adapters are not yet ported; the create API rejects attempts to label a generic endpoint as a native adapter.
 - Only chat completions and model listing are implemented; Responses, Anthropic, Gemini, Ollama, media, embeddings, quota polling, usage analytics, per-client rate limits and the full dashboard remain future work.
 - Fallback tries configured providers in priority order after network errors, HTTP 429, and upstream 5xx responses. Non-retryable upstream 4xx responses are returned directly.
 - The first-run setup endpoint is first-claim-wins. Use Cloudflare Access to restrict access before initializing a publicly reachable Worker.
