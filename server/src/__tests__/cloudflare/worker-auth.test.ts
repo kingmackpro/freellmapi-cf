@@ -338,6 +338,72 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(await response.text()).toBe(upstreamBody);
   });
 
+  it('serves Gemini generateContent using the x-goog-api-key client credential', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Gemini Bridge Provider', 'gemini-alias', 'vendor/gemini-upstream', 10);
+    const clientKey = await createClientKey(adminToken);
+    const upstreamBody = JSON.stringify({
+      id: 'chatcmpl_gemini',
+      object: 'chat.completion',
+      model: 'vendor/gemini-upstream',
+      choices: [{ index: 0, message: { role: 'assistant', content: 'Hello from Gemini bridge' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 5, completion_tokens: 4, total_tokens: 9 },
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(upstreamBody, { headers: { 'content-type': 'application/json' } }),
+    );
+    const response = await worker.fetch(new Request('https://worker.test/v1beta/models/gemini-alias:generateContent', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': clientKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: 'Be helpful' }] },
+        contents: [{ role: 'user', parts: [{ text: 'Say hello' }] }],
+        generationConfig: { temperature: 0.3, maxOutputTokens: 64 },
+      }),
+    }), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      candidates: [{ content: { role: 'model', parts: [{ text: 'Hello from Gemini bridge' }] }, finishReason: 'STOP' }],
+      usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 4, totalTokenCount: 9 },
+    });
+    const sent = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
+    expect(sent).toMatchObject({
+      model: 'vendor/gemini-upstream',
+      messages: [
+        { role: 'system', content: 'Be helpful' },
+        { role: 'user', content: 'Say hello' },
+      ],
+      temperature: 0.3,
+      max_tokens: 64,
+    });
+  });
+
+  it('serves Gemini streamGenerateContent as Gemini SSE events', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Gemini Streaming Provider', 'gemini-stream', 'vendor/gemini-stream', 10);
+    const clientKey = await createClientKey(adminToken);
+    const sse = [
+      'data: {"id":"chat-1","object":"chat.completion.chunk","created":1,"model":"vendor/gemini-stream","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":null}]}',
+      '',
+      'data: [DONE]',
+      '',
+    ].join('\n');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(sse, {
+      headers: { 'content-type': 'text/event-stream' },
+    }));
+    const response = await worker.fetch(new Request('https://worker.test/v1beta/models/gemini-stream:streamGenerateContent?alt=sse', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': clientKey },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'hello' }] }] }),
+    }), env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/event-stream');
+    const result = await response.text();
+    expect(result).toContain('"candidates"');
+    expect(result).toContain('"text":"hello"');
+    expect(result).not.toContain('"finishReason":"STOP"');
+  });
+
   it('translates legacy Completions SSE events into text_completion chunks', async () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'Legacy Streaming Provider', 'legacy-stream', 'vendor/legacy-stream', 10);
