@@ -6,9 +6,9 @@
 
 ## Registry size and adapter families
 
-The first-pass provider table below records a historical 44-registration snapshot and is no longer a complete description of the current source. A fresh source read on 2026-12-29 found **83 `register(...)` call sites** in `server/src/providers/index.ts`. This is a call-site count, not a verified count of unique effective platform IDs: the runtime registry is a `Map<Platform, BaseProvider>`, and several adapter classes define their platform internally or are parameterized at construction. The effective platform-to-adapter manifest remains a validation task. The current registry imports a much broader family of dedicated adapters for search, decision, speech, transcription, voice, image, specialist and gateway APIs. Do not use the historical 44-row table as the complete provider scope for the Cloudflare port.
+The first-pass provider table below records a historical 44-registration snapshot and is no longer a complete description of the current source. A corrected complete scan on 2026-12-29 found **124 `register(new Class(...))` call sites** in `server/src/providers/index.ts`. The earlier 83 figure was incomplete because the first parser stopped at nested constructor parentheses. This remains a call-site count, not a verified unique-platform count: the runtime registry is a `Map<Platform, BaseProvider>`, and several adapter classes define their platform internally or are parameterized at construction. The full source-level platform-to-adapter map is now documented in `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`. The current registry imports a much broader family of dedicated adapters for search, decision, speech, transcription, voice, image, specialist and gateway APIs. Do not use the historical 44-row table as the complete provider scope for the Cloudflare port.
 
-### Registered platforms
+### Historical registered-platform subset (not authoritative)
 
 | Platform | Adapter | Notes visible in registry |
 |---|---|---|
@@ -57,7 +57,7 @@ The first-pass provider table below records a historical 44-registration snapsho
 | aihorde | AIHordeProvider | Queue-based; no native upstream streaming; special request constraints |
 | custom | OpenAICompatProvider | Placeholder; resolved per key using the saved base URL |
 
-The registry also contains comments about retired or rejected providers. Those comments are not active registrations and must not be counted as supported adapters. Model availability and free/premium eligibility are maintained in the hosted catalog and catalog-sync, not as a static list of migration seed rows.
+The table above is retained as a historical first-pass subset only; it is not the current registry manifest. In particular, the old `github` row is retired and must not be treated as an active adapter. Use `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md` for the complete current source-level mapping. Comments about retired or rejected providers are not active registrations. Model availability and free/premium eligibility are maintained in the hosted catalog and catalog-sync, not as a static list of migration seed rows.
 
 ## Shared provider contract
 
@@ -148,7 +148,7 @@ The normal no-proxy path uses standard `fetch()`, but the proxy-enabled paths ar
 
 ## Source review notes
 
-- The historical 44-registration list was enumerated from an earlier `providers/index.ts` snapshot; the latest source has 83 registration call sites, so the old list is retained only as a historical subset pending effective-map extraction.
+- The historical 44-registration list was enumerated from an earlier `providers/index.ts` snapshot. The current source has 124 registration call sites; the complete platform-to-adapter map is in `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`.
 - The shared base contract and OpenAI-compatible adapter were inspected.
 - All 10 dedicated adapter module entry points were inspected for inheritance and overridden operations.
 - `lib/proxy.ts` and `lib/url-guard.ts` were inspected in detail for Node built-ins, proxy agents, SOCKS socket fallback, DNS resolution/SSRF boundaries, AsyncLocalStorage and process-global dispatcher assumptions.
