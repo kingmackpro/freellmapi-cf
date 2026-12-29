@@ -69,6 +69,21 @@ export class D1StoragePrototype {
     return row ? JSON.parse(row.value_json) as T : null;
   }
 
+  /**
+   * Deliberately violate the model JSON CHECK after a credential insert.
+   * A false result means the batch rolled back the earlier credential write.
+   */
+  async verifyAtomicRollback(tenantId: string, id: string, now: number): Promise<boolean> {
+    try {
+      await this.db.batch([
+        this.db.prepare("INSERT INTO prototype_provider_credentials (tenant_id, credential_id, encrypted_value, updated_at) VALUES (?, ?, ?, ?)").bind(tenantId, id, "dummy-ciphertext", now),
+        this.db.prepare("INSERT INTO prototype_models (tenant_id, model_id, provider_id, config_json, updated_at) VALUES (?, ?, ?, ?, ?)").bind(tenantId, `rollback-${id}`, id, "not-json", now),
+      ]);
+    } catch {
+      return (await this.getCredential(tenantId, id)) === null;
+    }
+    return false;
+  }
   /** Atomic single-statement claim; false means another request owns the cooldown. */
   async claimCooldown(tenantId: string, keyId: string, now: number, until: number): Promise<boolean> {
     const row = await this.db.prepare(`
