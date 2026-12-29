@@ -55,7 +55,7 @@ Paths below are the literal page-level `apiFetch` / `fetch` calls found in each 
 | Model detail | `/api/fallback`; `/api/fallback/routing`; `/api/settings/api-key`; `/api/settings/unify`; `/api/fallback/rate-limit-usage`; `/api/models/:modelDbId` |
 | Playground | `/api/settings/api-key`; `/api/fallback`; `/api/profiles`; inference `POST /v1/chat/completions` |
 | Premium | `/api/premium/key`; `/api/premium/sync`; `/api/premium/portal` |
-| Image / Video / Audio | No literal API path found in the page module scan; likely shared query hooks/components or media-specific helpers. **Not yet verified.** |
+| Image / Video / Audio | Shared `media-models.tsx`: `GET /api/media`; `GET /api/media/usage?modality=:modality`; `PUT /api/media/:id`; `DELETE /api/media/custom/:id`. The page wrappers delegate to this shared component. | |
 
 ## Shared client API contract
 
@@ -76,13 +76,13 @@ The Cloudflare port must preserve this contract or intentionally version the cli
 1. Serving the original React assets preserves the UI, but it does not make the dashboard functional. Every route above needs its API dependencies ported.
 2. The global SettingsDialog and AuthGate are not page routes; they are shared shell dependencies and must be included in the endpoint map.
 3. The app's update reminder and update API cannot assume a hosted Worker can spawn a local process or update local binaries. Hosted behavior needs a clear supported state rather than a broken action.
-4. Playground depends on the public inference surface as well as admin endpoints. Streaming and cancellation behavior must be tested independently from ordinary JSON admin APIs.
-5. Analytics has many endpoints and should be validated as a group, including pagination/filter parameters and the cache stats dependency.
+4. Playground depends on the public inference surface as well as admin endpoints. Shared helpers also call `/api/conversations/attachments/:sha` using raw authenticated `fetch`, and `/api/conversations` CRUD. Streaming and cancellation behavior must be tested independently from ordinary JSON admin APIs.
+5. Analytics has many endpoints and should be validated as a group, including pagination/filter parameters, wrapped analytics status, search analytics and cache stats. The current child scan found `/api/analytics/wrapped/status` and `/api/analytics/search` in addition to the first-pass list.
 6. The original client API helper is bearer-token based. The existing Cloudflare auth MVP is only partial parity until change credentials, reset, lockout, OIDC and all browser flows are implemented.
 
 ## Remaining work
 
-- [ ] Scan all client source files (pages, hooks, components and dialogs) for API calls and complete the screen-to-endpoint matrix.
+- [~] Continue scanning all remaining client source files (pages, hooks, components and dialogs) for API calls and complete the screen-to-endpoint matrix. The 2026-12-29 first-pass child scan covered Keys, shared Media, Analytics and Playground helpers; remaining component trees are not yet exhausted.
 - [ ] Map every endpoint to its route module and service/repository dependency.
 - [ ] Verify all enabled screen read/write workflows against the Cloudflare implementation.
 - [ ] Mark local-only controls (desktop updates, filesystem backup/restore, local-network endpoints) as hosted unsupported or implement a secure companion path.
