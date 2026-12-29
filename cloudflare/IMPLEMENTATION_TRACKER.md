@@ -227,6 +227,15 @@
 - [ ] Decide remote Ollama/local-network integration approach.
 - [ ] Validate provider egress and SSRF protection.
 
+### Small checklist 5.3 — MVP provider and client-key administration
+- [x] List client API keys using metadata only; never return the stored key hash.
+- [x] Disable and re-enable client API keys through authenticated admin operations.
+- [x] Revoke client API keys and reject their subsequent inference requests.
+- [x] Enable/disable provider records through PATCH.
+- [x] Update provider priority with validated integer input.
+- [x] Apply the updated priority consistently to model catalog ownership and provider fallback ordering.
+- [x] Add Worker integration coverage for API-key list/revoke/enable and provider reprioritization.
+- [ ] Port the original dashboard's full key management, health, quota, proxy and import/export contracts.
 ## Main objective 6 — Port public APIs and streaming protocols
 
 ### Small checklist 6.1a — Worker OpenAI model catalog endpoints
@@ -350,9 +359,9 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 100/226 checklist items (44.2%).
+- **Completed:** 107/234 checklist items (45.7%).
 - **In progress:** 11.
-- **Not started:** 113.
+- **Not started:** 114.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
