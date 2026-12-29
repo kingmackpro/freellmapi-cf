@@ -42,7 +42,15 @@ export default {
 
     if (input.backend === "d1") {
       const store = new D1StoragePrototype(env.DB);
-      if (operation === "cooldown-race") {
+      if (operation === "atomic-rollback") {
+        const rolledBack = await store.verifyAtomicRollback(tenantId, "rollback-" + suffix, now);
+        return json({ backend: "d1", operation, rolledBack, durationMs: performance.now() - started });
+      }
+      if (operation === "atomic-rollback") {
+      const rolledBack = await store.verifyAtomicRollback("rollback-" + suffix, now);
+      return json({ backend: "do", operation, rolledBack, durationMs: performance.now() - started });
+    }
+    if (operation === "cooldown-race") {
         const count = Number.isInteger(input.concurrency) ? Math.min(100, Math.max(1, Number(input.concurrency))) : 20;
         const claims = await Promise.all(Array.from({ length: count }, () =>
           store.claimCooldown(tenantId, `race-${suffix}`, now, now + 30_000)
