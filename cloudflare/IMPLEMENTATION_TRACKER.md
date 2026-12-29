@@ -67,13 +67,14 @@
 ### Small checklist 3.1 — Storage decision prototype
 - [~] Prototype D1 async repository operations for credential metadata, models, settings, cooldowns and request logs — isolated repository and D1 schema added; local execution pending.
 - [~] Prototype SQLite-backed Durable Object storage for the same contract — per-tenant object with async RPC methods and synchronous SQL added; local execution pending.
-- [~] Add concurrent cooldown-claim and transaction rollback probes — harness implemented for both backends; results not yet verified.
-- [~] Add request-log persistence after provider work — harness records logs after the simulated operation; real provider-stream integration and runtime test remain.
+- [~] Add concurrent cooldown-claim and transaction rollback probes — harness implemented for both backends; equivalent SQLite SQL-semantics tests pass locally, but D1/DO runtime results remain pending.
+- [~] Add request-log persistence after provider work — harness records logs after the simulated operation and checks idempotency; real provider-stream integration and D1/DO runtime test remain.
+- [x] Validate the SQL semantics locally with a reproducible Python SQLite smoke test (4 tests: rollback, cooldown single-winner, tenant-scoped isolation and idempotent logs). This does not replace Wrangler/D1/DO runtime testing.
 - [ ] Compare code churn, correctness, latency, throughput and operational complexity.
 - [?] Select D1 or Durable Object SQLite as the primary source of truth.
 - [ ] Document why the rejected option is unsuitable.
 
-**Prototype artifacts:** `cloudflare/worker/prototypes/storage/` contains the isolated D1 schema/repository, SQLite Durable Object class, local comparison Worker, and test instructions. `wrangler.storage-prototype.toml` keeps its D1 and DO bindings separate from production. The prototype is not imported by the production Worker and has not been typechecked or run yet.
+**Prototype artifacts:** `cloudflare/worker/prototypes/storage/` contains the isolated D1 schema/repository, SQLite Durable Object class, local comparison Worker, Python SQL-semantics smoke test, and test instructions. `wrangler.storage-prototype.toml` keeps its D1 and DO bindings separate from production. The Python SQLite smoke test passed 4/4; Wrangler runtime and TypeScript checks have not been run.
 
 **Current decision:** OPEN. No storage engine has been selected. Do not port the production schema or dashboard repositories until the local round-trip, tenant-isolation, rollback and concurrency probes have run on both backends.
 
@@ -222,10 +223,11 @@
 
 ## Failed / blocked items
 
-No implementation task has been marked failed yet. A task is marked `[!]` only after an actual attempt produces a reproducible blocker. Record the reason, evidence, impact, workaround and next action here.
+One inventory task is currently blocked by the unavailable GitHub clone/network path. A task is marked `[!]` only after an actual attempt produces a reproducible blocker. Record the reason, evidence, impact, workaround and next action here.
 
 | Task | Status | Evidence / reason | Next action |
 |---|---|---|---|
+| 1.2 scanner execution | Blocked | `git clone` failed because GitHub DNS could not be resolved in the execution environment. The scanner is committed but has not run. | Run in a network-enabled checkout and review its findings. |
 | 2.2 original auth parity | In progress | `/api/auth/status`, `setup`, `login`, `logout`, and `me` now return/use Bearer-token sessions; migration `0003_dashboard_email.sql` adds administrator email. Full security and browser validation remain. | Finish auth lifecycle/security parity, then port the dashboard's remaining `/api/*` routes. |
 
 ## Future changes / decisions register
@@ -242,7 +244,7 @@ No implementation task has been marked failed yet. A task is marked `[!]` only a
 
 **Current main objective:** Main objective 2 — build the Cloudflare runtime shell and preserve the original GUI.  
 **Current small checklist:** 2.2 — original React asset integration (in progress); original auth endpoints are now being ported.  
-**Completed in this pass:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed. The future CI checklist includes dashboard build, Worker typecheck, Wrangler bundle and runtime smoke tests.  
+**Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed. The future CI checklist includes dashboard build, Worker typecheck, Wrangler bundle and runtime smoke tests.  
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.  
-**Next task:** complete auth lifecycle/security parity, inspect original dashboard API endpoint dependencies, and begin porting the highest-dependency shared admin endpoints. GitHub Actions and validation remain postponed until development is complete.  
+**Next task:** run `npm run storage:prototype:sql-smoke`, then run `npm run storage:prototype:migrate:local`, `npm run typecheck`, and `npm run storage:prototype:dev` in a network-enabled checkout. Record D1 and Durable Object runtime results before choosing a primary database. GitHub Actions remains deferred as requested.  
 **No production deployment has been attempted.**
