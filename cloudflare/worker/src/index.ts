@@ -408,7 +408,7 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     if (typeof input.newPassword !== "string" || input.newPassword.length < 8) return error("Password must be at least 8 characters");
     const now = Date.now();
     const codeHash = await sha256("dashboard-reset:" + input.resetCode.trim().toUpperCase());
-    const active = await env.DB.prepare("SELECT code_hash, expires_at FROM dashboard_password_resets WHERE id = 1")
+    const active = await env.DB.prepare("SELECT code_hash, expires_at, attempts FROM dashboard_password_resets WHERE id = 1")
       .first<{ code_hash: string | null; expires_at: number | null; attempts: number }>();
     if (!active?.code_hash || !active.expires_at) {
       return error("Invalid or expired reset code", 403, "authentication_error");
@@ -425,7 +425,7 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
         SET attempts = attempts + 1,
             code_hash = CASE WHEN attempts + 1 >= 5 THEN NULL ELSE code_hash END,
             expires_at = CASE WHEN attempts + 1 >= 5 THEN NULL ELSE expires_at END
-        WHERE id = 1 AND expires_at > ?`).bind(now).run();
+        WHERE id = 1 AND code_hash = ? AND expires_at > ?`).bind(active.code_hash, now).run();
       return error("Invalid or expired reset code", 403, "authentication_error");
     }
     const salt = crypto.getRandomValues(new Uint8Array(16));
