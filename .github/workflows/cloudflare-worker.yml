@@ -15,6 +15,8 @@ on:
     branches: [main]
     paths:
       - "cloudflare/worker/**"
+      - "cloudflare/worker/prototypes/**"
+      - "cloudflare/scripts/**"
       - "server/src/__tests__/cloudflare/**"
       - "server/src/__tests__/providers/**"
       - "server/src/providers/**"
@@ -43,6 +45,8 @@ jobs:
         run: python3 cloudflare/worker/prototypes/storage/sqlite-smoke-test.py
       - name: Smoke-test the real Worker D1 migration chain
         run: python3 cloudflare/scripts/test-worker-d1-migrations.py
+      - name: Test Worker provider adapter dispatch isolation
+        run: python3 cloudflare/scripts/test-worker-provider-dispatch.py
       - name: Install monorepo dependencies
         run: npm ci
       - name: Install isolated Worker package dependencies
