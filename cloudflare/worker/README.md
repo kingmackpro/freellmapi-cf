@@ -261,3 +261,25 @@ Unit fixtures cover parsing and clamping; a route integration fixture covers
 until a runnable checkout is available. This is an initial provider-level
 cooldown foundation; original per-key/model quotas, concurrency leases,
 daily budgets, cooldown ladders and quota provenance are not yet ported.
+
+
+### Additional OpenAI-compatible endpoints
+
+The Worker now supports `POST /v1/embeddings` for configured upstreams that
+implement the OpenAI embeddings endpoint. It validates string/string-array or
+token-array inputs, rewrites the public model alias, preserves dimensions,
+encoding format, user and other extension fields, streams the upstream response
+through the safe response-header wrapper, and uses the same provider fallback
+and durable cooldown behavior as chat.
+
+The legacy `POST /v1/completions` endpoint is also bridged through chat
+completions. It maps one string prompt to a user message and converts the
+non-streaming response and SSE chunks back to `text_completion` objects.
+Unsupported legacy-only semantics (multi-prompt batching, suffix insertion,
+`best_of > 1`, echo and token logprobs) are rejected explicitly rather than
+silently approximated. These endpoints currently work with configured
+OpenAI-compatible upstreams only; native provider-specific embedding protocols
+and full original adapter parity remain separate work.
+
+Source-level fixtures cover embedding payload preservation/fallback, legacy
+request mapping, response conversion, SSE translation and unsupported options.
