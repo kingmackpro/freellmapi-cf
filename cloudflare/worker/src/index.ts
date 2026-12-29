@@ -116,7 +116,10 @@ async function requireAdmin(request: Request, env: Env): Promise<boolean> {
     const [a, b] = await Promise.all([sha256(supplied), sha256(env.ADMIN_TOKEN)]);
     if (equalBytes(new TextEncoder().encode(a), new TextEncoder().encode(b))) return true;
   }
-  const session = cookieValue(request, "flc_session");
+  // The original FreeLLMAPI dashboard sends its opaque session token as
+  // Authorization: Bearer <token>. Keep cookie support temporarily for the
+  // legacy /admin MVP while the original /api contract is being ported.
+  const session = bearer(request) || cookieValue(request, "flc_session");
   if (!session) return false;
   const hash = await sha256(session);
   const row = await env.DB.prepare(
@@ -136,22 +139,71 @@ async function passwordHash(password: string, salt: Uint8Array): Promise<string>
   return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function issueSession(env: Env): Promise<Response> {
+async function issueSession(env: Env, email: string | null = null): Promise<Response> {
   const token = randomToken();
   const hash = await sha256(token);
   const now = Date.now();
   await env.DB.prepare("INSERT INTO dashboard_sessions (token_hash, expires_at, created_at) VALUES (?, ?, ?)")
     .bind(hash, now + 7 * 24 * 60 * 60 * 1000, now).run();
-  return new Response(JSON.stringify({ success: true }), {
-    headers: {
-      ...JSON_HEADERS,
-      "set-cookie": `flc_session=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=604800`,
-      "cache-control": "no-store",
-    },
+  // Return the token in JSON to match the original browser client's Bearer
+  // token contract. The browser stores it and sends it on subsequent /api calls.
+  return new Response(JSON.stringify({ success: true, token, ...(email ? { email } : {}) }), {
+    headers: { ...JSON_HEADERS, "cache-control": "no-store" },
   });
 }
 
 async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Response | null> {
+  if (url.pathname === "/api/auth/status" && request.method === "GET") {
+    const admin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
+    const authenticated = admin ? await requireAdmin(request, env) : false;
+    return json({ needsSetup: !admin, authenticated, email: authenticated ? admin?.email ?? null : null, desktop: false });
+  }
+  if (url.pathname === "/api/auth/setup" && request.method === "POST") {
+    const existing = await env.DB.prepare("SELECT id FROM dashboard_admins WHERE id = 1").first();
+    if (existing) return error("Setup already completed. Use login instead.", 409, "setup_complete");
+    let input: { email?: unknown; password?: unknown };
+    try { input = await request.json() as { email?: unknown; password?: unknown }; } catch { return error("Invalid JSON"); }
+    const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return error("A valid email is required");
+    if (typeof input.password !== "string" || input.password.length < 8) return error("Password must be at least 8 characters");
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const saltText = btoa(String.fromCharCode(...salt));
+    const hash = await passwordHash(input.password, salt);
+    try {
+      await env.DB.prepare("INSERT INTO dashboard_admins (id, email, password_salt, password_hash) VALUES (1, ?, ?, ?)")
+        .bind(email, saltText, hash).run();
+    } catch { return error("Setup was already claimed. Reload and sign in.", 409, "setup_complete"); }
+    if (!env.CREDENTIAL_ENCRYPTION_KEY) {
+      const existingKey = await env.DB.prepare("SELECT name FROM system_secrets WHERE name = 'credential_key'").first();
+      if (!existingKey) {
+        const key = crypto.getRandomValues(new Uint8Array(32));
+        await env.DB.prepare("INSERT INTO system_secrets (name, value) VALUES ('credential_key', ?)").bind(btoa(String.fromCharCode(...key))).run();
+      }
+    }
+    return issueSession(env, email);
+  }
+  if (url.pathname === "/api/auth/login" && request.method === "POST") {
+    let input: { email?: unknown; password?: unknown };
+    try { input = await request.json() as { email?: unknown; password?: unknown }; } catch { return error("Invalid JSON"); }
+    const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+    const admin = await env.DB.prepare("SELECT email, password_salt, password_hash FROM dashboard_admins WHERE id = 1")
+      .first<{ email: string | null; password_salt: string; password_hash: string }>();
+    if (!admin || !email || email !== (admin.email || "") || typeof input.password !== "string") return error("Invalid email or password", 401, "authentication_error");
+    const candidate = await passwordHash(input.password, base64ToBytes(admin.password_salt));
+    if (!equalBytes(new TextEncoder().encode(candidate), new TextEncoder().encode(admin.password_hash))) return error("Invalid email or password", 401, "authentication_error");
+    return issueSession(env, email);
+  }
+  if (url.pathname === "/api/auth/logout" && request.method === "POST") {
+    const token = bearer(request);
+    if (token) await env.DB.prepare("DELETE FROM dashboard_sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+    return json({ success: true }, 200);
+  }
+  if (url.pathname === "/api/auth/me" && request.method === "GET") {
+    const token = bearer(request);
+    if (!token || !(await requireAdmin(request, env))) return error("Authentication required", 401, "authentication_error");
+    const admin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
+    return json({ email: admin?.email ?? null, authSource: "password", hasLocalPassword: true, reauthenticatedUntilMs: null });
+  }
   if (url.pathname === "/admin/status" && request.method === "GET") {
     const admin = await env.DB.prepare("SELECT id FROM dashboard_admins WHERE id = 1").first();
     const authenticated = admin ? await requireAdmin(request, env) : false;
@@ -180,7 +232,8 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
           .bind(btoa(String.fromCharCode(...key))).run();
       }
     }
-    return issueSession(env);
+    const admin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
+    return issueSession(env, admin?.email ?? null);
   }
   if (url.pathname === "/admin/login" && request.method === "POST") {
     let input: { password?: unknown };
@@ -193,7 +246,8 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     if (!equalBytes(new TextEncoder().encode(candidate), new TextEncoder().encode(admin.password_hash))) {
       return error("Invalid password", 401, "authentication_error");
     }
-    return issueSession(env);
+    const admin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
+    return issueSession(env, admin?.email ?? null);
   }
   if (url.pathname === "/admin/logout" && request.method === "POST") {
     const session = cookieValue(request, "flc_session");
