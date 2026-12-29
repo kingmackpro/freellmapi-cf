@@ -59,6 +59,26 @@ describe('fetchProviderWithHeaderTimeout', () => {
       .rejects.toMatchObject({ code: 'redirect_blocked' });
   });
 
+  it('fails a response body that stops producing chunks', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(new ReadableStream<Uint8Array>({ pull() { /* intentionally never enqueue */ } })),
+    );
+    const response = await fetchProviderWithHeaderTimeout('https://api.example.com/v1', {}, 100, 5);
+    await expect(response.text()).rejects.toMatchObject({ code: 'timeout' });
+  });
+
+  it('cancels the upstream reader when the downstream cancels', async () => {
+    let upstreamCancelled = false;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(new ReadableStream<Uint8Array>({
+        cancel() { upstreamCancelled = true; },
+      })),
+    );
+    const response = await fetchProviderWithHeaderTimeout('https://api.example.com/v1', {}, 100, 100);
+    await response.body?.cancel('client disconnected');
+    expect(upstreamCancelled).toBe(true);
+  });
+
   it('converts a pre-header abort deadline into a typed timeout', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => new Promise((_resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
