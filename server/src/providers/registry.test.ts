@@ -3,12 +3,12 @@ import type { Platform } from '@freellmapi/shared/types.js';
 import { getAllProviders, getProvider, resolveProvider } from './index.js';
 
 describe('provider registry identity', () => {
-  it('exposes no duplicate platform IDs after Map registration', () => {
+  it('retains all 124 registered platforms without Map-key collisions', () => {
     const providers = getAllProviders();
     const platformIds = providers.map((provider) => provider.platform);
 
-    expect(platformIds.length).toBeGreaterThan(0);
-    expect(new Set(platformIds).size).toBe(platformIds.length);
+    expect(platformIds).toHaveLength(124);
+    expect(new Set(platformIds).size).toBe(124);
   });
 
   it('keeps representative protocol and specialized families registered', () => {
