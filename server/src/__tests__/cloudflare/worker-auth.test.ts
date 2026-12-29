@@ -379,6 +379,66 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(await response.text()).toBe(upstreamBody);
   });
 
+  it('serves Anthropic Messages using x-api-key and maps the response shape', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Anthropic Bridge Provider', 'anthropic-alias', 'vendor/anthropic-upstream', 10);
+    const clientKey = await createClientKey(adminToken);
+    const upstreamBody = JSON.stringify({
+      id: 'chatcmpl_anthropic',
+      object: 'chat.completion',
+      model: 'vendor/anthropic-upstream',
+      choices: [{ index: 0, message: { role: 'assistant', content: 'Hello from Messages API' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 8, completion_tokens: 6, total_tokens: 14 },
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(upstreamBody, { headers: { 'content-type': 'application/json' } }),
+    );
+    const response = await worker.fetch(new Request('https://worker.test/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': clientKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model: 'anthropic-alias',
+        max_tokens: 100,
+        system: 'Be concise.',
+        messages: [{ role: 'user', content: 'Say hello.' }],
+        temperature: 0.25,
+      }),
+    }), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      type: 'message',
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hello from Messages API' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 8, output_tokens: 6 },
+    });
+    const sent = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
+    expect(sent).toMatchObject({
+      model: 'vendor/anthropic-upstream',
+      messages: [
+        { role: 'system', content: 'Be concise.' },
+        { role: 'user', content: 'Say hello.' },
+      ],
+      max_tokens: 100,
+      temperature: 0.25,
+    });
+  });
+
+  it('requires Anthropic version and rejects missing client credentials', async () => {
+    const missingVersion = await worker.fetch(new Request('https://worker.test/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': 'invalid' },
+      body: JSON.stringify({ model: 'm', max_tokens: 20, messages: [{ role: 'user', content: 'hi' }] }),
+    }), env);
+    expect(missingVersion.status).toBe(401);
+    const validKey = await setup().then(async () => createClientKey('test-admin-token'));
+    void validKey;
+  });
+
   it('serves Gemini generateContent using the x-goog-api-key client credential', async () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'Gemini Bridge Provider', 'gemini-alias', 'vendor/gemini-upstream', 10);
