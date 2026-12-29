@@ -397,6 +397,29 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(await response.text()).toBe(upstreamBody);
   });
 
+  it('returns 503 with Retry-After when every provider is cooling down', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'First Limited', 'all-limited', 'vendor/limited-a', 10);
+    await addProvider(adminToken, 'Second Limited', 'all-limited', 'vendor/limited-b', 20);
+    const clientKey = await createClientKey(adminToken);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('rate limited', { status: 429 }))
+      .mockResolvedValueOnce(new Response('temporarily unavailable', { status: 503 }));
+    const first = await call('/v1/chat/completions', 'POST', {
+      model: 'all-limited', messages: [{ role: 'user', content: 'first' }],
+    }, clientKey, env);
+    expect(first.status).toBe(502);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    fetchSpy.mockReset();
+    const second = await call('/v1/chat/completions', 'POST', {
+      model: 'all-limited', messages: [{ role: 'user', content: 'second' }],
+    }, clientKey, env);
+    expect(second.status).toBe(503);
+    expect(Number(second.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('persists provider Retry-After cooldowns and skips the unavailable provider on the next request', async () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'Rate Limited Primary', 'cooldown-model', 'vendor/cooldown-a', 10);
