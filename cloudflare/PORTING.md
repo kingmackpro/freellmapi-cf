@@ -26,7 +26,7 @@ The current fork contains 1,779 tracked files. The largest relevant areas are:
 |---|---:|---|
 | `server/src` | 954 files | Main backend port |
 | Server tests | 577 files | Strong source of behavioral regression tests |
-| Database layer | 77 files | Includes schema helpers and 68 migration files |
+| Database layer | 77 files | Includes schema helpers and 33 migration modules (1 baseline + 32 incremental) |
 | Provider adapters | 81 files | Preserve provider-by-provider, not as one generic adapter |
 | API routes | 32 files | Preserve route and wire compatibility |
 | Services | 91 files | Many share synchronous database and scheduler assumptions |
@@ -76,7 +76,7 @@ The dashboard already derives its API base from the Vite base URL and sends its 
 | Existing dependency/behavior | Why it cannot be copied directly | Target design |
 |---|---|---|
 | Synchronous SQLite `Db` abstraction | The current `DbStatement.get/all/iterate/run` and `transaction(fn)` methods are synchronous. D1's Worker binding is asynchronous and rejects explicit SQL transaction-control statements. `node:sqlite` is a non-functional stub in Workers. | Choose D1 with async repositories, or prototype SQLite-backed Durable Objects for an isolated per-instance/per-tenant state model. This is the first major architecture decision. |
-| 68 Node SQLite migrations | They run through a local synchronous migration runner and may use driver-specific behavior. | Convert and validate the complete schema/migration history for the selected Cloudflare storage engine. Preserve column meanings, constraints, indexes, and data. Do not simply copy all migration source files and assume they execute. |
+| 33 Node SQLite migration modules | They run through a local synchronous migration runner and may use driver-specific behavior. | Convert and validate the complete schema/migration history for the selected Cloudflare storage engine. Preserve column meanings, constraints, indexes, and data. Do not simply copy all migration source files and assume they execute. |
 | Filesystem database and key-file management | A Worker does not have a durable writable application directory. | D1/DO for relational state; Worker Secrets for encryption keys; R2 for durable objects, backups, and exports. |
 | SQLite file backups and restore | The current implementation opens side databases and reads/writes local dump files. | Design a versioned R2 backup/export format and a tested restore workflow. Preserve manual/scheduled/pre-restore semantics and retention policy. |
 | Playground attachment BLOB storage | Attachments are currently stored as SQLite BLOBs. | Store bytes in R2, keep content hash, MIME type, size, and ownership metadata in D1. Preserve the current attachment reference format and deduplication behavior. |
@@ -211,7 +211,7 @@ The hosted and local products should share contracts and pure business logic, no
 ### Phase 0 — Complete inventory and baseline (planning gate)
 - Generate an endpoint-to-route-to-service dependency map for all 32 routes.
 - Generate a provider capability/transport inventory for all provider adapters.
-- Inspect all 68 database migrations, schema objects, SQLite features, and data types.
+- Inspect all 33 database migration modules, schema objects, SQLite features, and data types. First-pass inventory: `cloudflare/MIGRATION_INVENTORY.md`.
 - Inventory every Node built-in, native package, filesystem access, process lifecycle hook, timer, and network-agent usage.
 - Record current API fixtures and representative behavior from the Node version.
 - Decide the explicit hosted product scope versus local-only capabilities.
@@ -317,7 +317,7 @@ Do not mistake the MVP for the final application. It is a starting point for the
 - A complete AST-level scan of all backend imports and Node-only APIs has not yet been run.
 - Every provider adapter has not yet been bundle-tested in Workers; per-provider compatibility remains unverified until transport classification and tests are complete.
 - All 32 route modules have been counted, but a complete endpoint and screen-to-endpoint mapping still needs to be generated.
-- All 68 migrations have been counted, but their SQL behavior and schema/data effects still need an automated compatibility audit.
+- All 33 modules have been enumerated and first-pass reviewed; full baseline column/constraint/seed extraction and automated compatibility validation remain open. See `cloudflare/MIGRATION_INVENTORY.md` for the source inventory and migration-by-migration notes.
 - The right primary database model (D1 async repositories versus per-instance SQLite Durable Objects) is not yet selected.
 - The exact hosted scope for local Ollama, arbitrary outbound proxies, and desktop-only features must be documented.
 - The original user database and secrets are not part of this repository audit. A real migration rehearsal requires a sanitized database copy and a safe local secret-handling process.
