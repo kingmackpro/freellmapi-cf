@@ -283,3 +283,23 @@ and full original adapter parity remain separate work.
 
 Source-level fixtures cover embedding payload preservation/fallback, legacy
 request mapping, response conversion, SSE translation and unsupported options.
+
+
+### Gemini generateContent compatibility
+
+The Worker now exposes `POST /v1beta/models/{model}:generateContent` and
+`streamGenerateContent` for configured OpenAI-compatible upstream models.
+It accepts the Gemini API key through `x-goog-api-key` (or the standard
+`key` query parameter), translates system instructions, user/model text,
+inline image data, function declarations/calls, tool results and generation
+settings into chat-completion requests, and converts candidate/usage responses
+back to Gemini's shape. Streaming chat deltas are converted into Gemini SSE
+candidate events, and provider error envelopes are converted to Gemini error
+objects.
+
+Gemini `safetySettings` and `thinkingConfig` are explicitly rejected because
+the configured OpenAI-compatible upstream cannot guarantee equivalent
+semantics. File references and other non-inline modalities are not fully
+mapped. This is a protocol bridge, not the original native Google provider
+adapter or a guarantee of full Gemini API parity. Golden fixtures and Worker
+route integration tests are committed but have not been executed.
