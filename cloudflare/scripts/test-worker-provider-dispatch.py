@@ -19,7 +19,7 @@ WORKER_ENTRY = ROOT / "worker" / "src" / "index.ts"
 def load_chat_provider_query() -> str:
     source = WORKER_ENTRY.read_text(encoding="utf-8")
     match = re.search(
-        r'async function chatCompletions\\([\\s\\S]*?prepare\\(\\s*"'
+        r'async function chatCompletions\([\s\S]*?prepare\(\s*"'
         r'(SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, '
         r'priority, platform_id, adapter_type, adapter_config_json FROM providers '
         r'WHERE .*?ORDER BY priority ASC, id ASC)',
@@ -28,7 +28,6 @@ def load_chat_provider_query() -> str:
     if not match:
         raise AssertionError("Could not find the chatCompletions provider query in Worker source")
     return match.group(1)
-
 
 class WorkerProviderDispatchTests(unittest.TestCase):
     def setUp(self):
