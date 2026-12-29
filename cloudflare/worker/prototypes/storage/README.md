@@ -107,3 +107,7 @@ The prototype Worker rejects non-local hostnames. It is not intended to be deplo
 | 40-way cooldown race | PENDING | PENDING |
 | Idempotent request log | PENDING | PENDING |
 | Performance samples | PENDING | PENDING |
+
+### SQL semantics smoke check (not a Workers runtime test)
+
+A local Python SQLite 3.46.1 check exercised the cooldown conditional UPSERT, the JSON constraint rollback sequence, and duplicate request-log insertion. Results: first cooldown claim succeeded, duplicate claim returned no row, rollback left no credential row, and duplicate log inserts left one row. This verifies the SQL patterns against SQLite semantics only; it does **not** prove D1 batch behavior, Durable Object RPC, Wrangler configuration, or Worker type correctness.
