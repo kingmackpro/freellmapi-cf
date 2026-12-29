@@ -41,9 +41,22 @@ The dashboard includes:
 
 Each configured provider must expose an OpenAI-compatible `/chat/completions` endpoint.
 
+## Express bridge compatibility probe
+
+An isolated probe is available at `src/express-bridge-spike.mjs` with its own `wrangler.express-spike.toml`. It mounts a tiny Express 5 app through Cloudflare's documented `cloudflare:node` `httpServerHandler` bridge. It is intentionally separate from the real backend: the original route tree depends on synchronous SQLite and startup side effects, so a successful probe does not mean the original server is Worker-compatible.
+
+Run a local probe from `cloudflare/worker`:
+
+```bash
+npm install
+npx wrangler dev --config wrangler.express-spike.toml
+```
+
+Then request `GET /__bridge/health`. CI also bundles this probe with Wrangler's `--dry-run`; it does not deploy anything. Runtime request/response behavior still needs a local smoke test.
+
 ## CI checks
 
-`.github/workflows/cloudflare-shell.yml` builds the original React dashboard, checks that `client/dist/index.html` exists, installs the Worker package dependencies, and runs the Worker TypeScript check. It does not deploy or require Cloudflare credentials. Wrangler local asset-serving behavior still needs a separate smoke test.
+`.github/workflows/cloudflare-shell.yml` builds the original React dashboard, checks that `client/dist/index.html` exists, installs the Worker package dependencies, runs the Worker TypeScript check, and bundles the isolated Express bridge probe with Wrangler dry-run. It does not deploy or require Cloudflare credentials. Wrangler local asset-serving behavior still needs a separate smoke test.
 
 ## Deploy
 
