@@ -5,7 +5,7 @@ import { DurableObject } from "cloudflare:workers";
  * It is not bound or used by the production Worker yet.
  */
 function encodeJson(value: unknown): string {
-  const encoded = encodeJson(value);
+  const encoded = JSON.stringify(value);
   if (encoded === undefined) throw new TypeError("Value is not JSON-serializable");
   return encoded;
 }
