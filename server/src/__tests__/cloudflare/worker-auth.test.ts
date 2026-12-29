@@ -85,6 +85,10 @@ CREATE TABLE dashboard_password_resets (
   id INTEGER PRIMARY KEY CHECK(id = 1), code_hash TEXT, expires_at INTEGER,
   last_requested_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE client_api_rate_limits (
+  key_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL,
+  request_count INTEGER NOT NULL DEFAULT 0
+);
 `;
 
 async function call(path: string, method = 'GET', body?: unknown, token?: string, env?: Env): Promise<Response> {
@@ -940,6 +944,30 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(rejected.status).toBe(400);
     expect(await rejected.text()).toBe('{"error":{"message":"bad model"}}');
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('enforces a durable per-client API request limit and isolates keys', async () => {
+    const adminToken = await setup();
+    const firstKey = await createClientKey(adminToken);
+    const secondKey = await createClientKey(adminToken);
+    env.CLIENT_RPM_LIMIT = '2';
+    const first = await call('/v1/models', 'GET', undefined, firstKey, env);
+    const second = await call('/v1/models', 'GET', undefined, firstKey, env);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    const limited = await call('/v1/models', 'GET', undefined, firstKey, env);
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+    const isolated = await call('/v1/models', 'GET', undefined, secondKey, env);
+    expect(isolated.status).toBe(200);
+  });
+
+  it('rejects invalid client rate-limit configuration and uses the safe default', async () => {
+    const adminToken = await setup();
+    const clientKey = await createClientKey(adminToken);
+    env.CLIENT_RPM_LIMIT = '-10';
+    const response = await call('/v1/models', 'GET', undefined, clientKey, env);
+    expect(response.status).toBe(200);
   });
 
   it('throttles repeated dashboard login attempts with Retry-After', async () => {
