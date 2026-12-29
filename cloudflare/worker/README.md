@@ -122,6 +122,22 @@ npx wrangler secret put SETUP_CODE
 The setup request must include this code as `setupCode` alongside the administrator email and password. If the secret is absent, remote setup returns `503 setup_unavailable`; an incorrect or missing code returns `403 setup_code_required`. Do not put the code in `wrangler.toml`, source control, or client-side assets.
 
 Dashboard authentication is still a partial port: password changes, reset flows, durable lockouts, OIDC, desktop sessions and full lifecycle parity remain unimplemented.
+
+### Hosted provider transport boundary
+
+The Worker MVP's chat path now uses `src/provider-transport.ts` rather than calling global `fetch` directly. The initial hosted policy is deliberately conservative:
+
+- HTTPS only, standard port 443.
+- Public DNS hostnames only; rejects IP literals, localhost and local/private naming suffixes.
+- Rejects embedded URL credentials, query strings and fragments.
+- Does not follow redirects; a redirect is rejected instead of being followed to an unvalidated destination.
+- Applies a 30-second response-header deadline and passes the downstream request abort signal to the upstream fetch.
+- Returns upstream response bodies as streams; this first implementation does not yet add a separate mid-stream inactivity watchdog.
+
+This is **not a complete SSRF/DNS-rebinding defense**. Hostname checks cannot prove what IP a hostname resolves to at connection time. A production hosted deployment still needs verified Cloudflare connection-time egress controls or a tightly scoped authenticated relay before treating arbitrary custom provider hosts as fully safe. Private/local endpoints and HTTP/SOCKS proxy configurations are intentionally not supported by this hosted path; those require a separately authenticated local companion.
+
+A Vitest source test suite was added at `server/src/__tests__/cloudflare/provider-transport.test.ts` for endpoint policy, redirect rejection, signal propagation and header timeout. It has not yet been run in this environment.
+
 ### Storage architecture prototype (local only)
 
 An isolated D1-vs-SQLite-Durable-Objects comparison harness is available under `prototypes/storage/`. It has its own Wrangler config (`wrangler.storage-prototype.toml`), D1 migration directory, and package scripts. It is not imported by the production Worker and must not be deployed. See [`prototypes/storage/README.md`](./prototypes/storage/README.md) for local commands and the correctness checklist.
