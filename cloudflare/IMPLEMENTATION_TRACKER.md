@@ -76,6 +76,8 @@
 **Prototype artifacts:** `cloudflare/worker/prototypes/storage/` contains the isolated D1 schema/repository, SQLite Durable Object class, local comparison Worker, and test instructions. `wrangler.storage-prototype.toml` keeps its D1 and DO bindings separate from production. The prototype is not imported by the production Worker and has not been typechecked or run yet.
 
 **Current decision:** OPEN. No storage engine has been selected. Do not port the production schema or dashboard repositories until the local round-trip, tenant-isolation, rollback and concurrency probes have run on both backends.
+
+**SQL-only smoke check:** Local Python SQLite 3.46.1 confirmed the conditional cooldown UPSERT, JSON-constraint rollback pattern, and idempotent request-log insert. This is SQLite SQL semantics evidence only; D1/DO runtime behavior, Wrangler config, and TypeScript checks remain unverified.
 ### Small checklist 3.2 — Schema and repository implementation
 - [ ] Port all required tables, indexes, constraints and relationships.
 - [ ] Convert all 68 migrations or create a validated equivalent migration history.
