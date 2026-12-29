@@ -150,7 +150,7 @@ The normal no-proxy path uses standard `fetch()`, but the proxy-enabled paths ar
 
 - The historical 44-registration list was enumerated from an earlier `providers/index.ts` snapshot. The current source has 124 registration call sites; the complete platform-to-adapter map is in `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`.
 - The shared base contract and OpenAI-compatible adapter were inspected.
-- All 10 dedicated adapter module entry points were inspected for inheritance and overridden operations.
+- All provider modules imported by the active registry were inspected to resolve class-level platform fields, parameterized constructors and adapter inheritance. A source-level identity test was added at `server/src/providers/registry.test.ts`; it has not yet been executed.
 - `lib/proxy.ts` and `lib/url-guard.ts` were inspected in detail for Node built-ins, proxy agents, SOCKS socket fallback, DNS resolution/SSRF boundaries, AsyncLocalStorage and process-global dispatcher assumptions.
 - Detailed findings and Worker transport boundaries are recorded in `cloudflare/PROVIDER_TRANSPORT_RUNTIME_AUDIT.md`.
 - Runtime execution and Worker typecheck have not been performed in this environment.
