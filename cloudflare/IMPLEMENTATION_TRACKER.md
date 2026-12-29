@@ -529,3 +529,17 @@ No inventory task is currently marked blocked. A task is marked `[!]` only after
 - **Decision needed:** 1.
 
 Only completed checklist items count toward the percentage. In-progress items are not half-counted. This is implementation/source-and-audit checklist progress, not feature-parity or runtime-readiness percentage. Source-level test authoring is tracked separately from test execution.
+
+
+## Provider identity foundation — 2026-12-29
+
+- [x] Add an additive D1 migration for platform_id, adapter_type, and JSON-object adapter_config_json.
+- [x] Backfill existing generic MVP rows as custom + openai_compatible.
+- [x] Persist provider identity on manual creation and expose it in admin provider list/detail responses.
+- [x] Reject unported native platform and adapter claims rather than silently routing them through generic OpenAI-compatible transport.
+- [x] Add six pure selection tests and migration tests for backfill defaults and JSON-object constraints.
+- [x] Document the platform identity versus Worker adapter distinction in cloudflare/PROVIDER_ADAPTER_REGISTRY_DESIGN.md.
+- [ ] Execute Vitest and full Worker typecheck after dependencies are restored.
+- [ ] Add native adapter implementations with per-platform golden fixtures; no native platform is claimed as supported yet.
+
+Validation from the local ZIP working copy: storage/auth SQLite suite 13/13 passed; ordered D1 migration suite 4/4 passed; standalone strict TypeScript check for provider-adapter.ts passed. Full Worker typecheck, Vitest, Wrangler runtime and live D1 remain unverified because npm dependencies could not be installed in this environment.
