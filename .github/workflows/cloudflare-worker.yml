@@ -49,6 +49,8 @@ jobs:
         run: python3 cloudflare/scripts/test-worker-provider-dispatch.py
       - name: Install monorepo dependencies
         run: npm ci
+      - name: Build static client assets for the Worker dashboard
+        run: npm run build -w client
       - name: Install isolated Worker package dependencies
         run: npm install --prefix cloudflare/worker --no-package-lock
       - name: Typecheck Cloudflare Worker
