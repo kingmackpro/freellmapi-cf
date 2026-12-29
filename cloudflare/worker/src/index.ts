@@ -787,6 +787,40 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
   }, 502);
 }
 
+async function inspectProviderCatalog(
+  env: Env,
+  providerId: number,
+  signal?: AbortSignal,
+): Promise<{ response: Response; models: Array<{ id: string; name: string; owned_by?: string }> }> {
+  const provider = await env.DB.prepare(
+    "SELECT id, name, base_url, api_key_enc FROM providers WHERE id = ?",
+  ).bind(providerId).first<{ id: number; name: string; base_url: string; api_key_enc: string }>();
+  if (!provider) throw new Error("Provider not found");
+  const apiKey = await decryptSecret(env, provider.api_key_enc);
+  const url = normalizeBaseUrl(provider.base_url) + "/models";
+  const response = await fetchProviderWithHeaderTimeout(url, {
+    method: "GET",
+    headers: { authorization: "Bearer " + apiKey, accept: "application/json" },
+    signal,
+  }, 30_000);
+  if (!response.ok) return { response, models: [] };
+  const raw = await response.json() as unknown;
+  const root = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+  const rows = Array.isArray(root.data) ? root.data : Array.isArray(root.models) ? root.models : [];
+  const models = rows.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const row = item as Record<string, unknown>;
+    const id = typeof row.id === "string" ? row.id : typeof row.name === "string" ? row.name : typeof row.model === "string" ? row.model : null;
+    if (!id) return [];
+    return [{
+      id,
+      name: typeof row.name === "string" ? row.name : id,
+      ...(typeof row.owned_by === "string" ? { owned_by: row.owned_by } : {}),
+    }];
+  });
+  return { response, models };
+}
+
 async function adminRoute(request: Request, env: Env, url: URL): Promise<Response> {
   if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
 
@@ -853,6 +887,38 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
       return json({ success: true, id: result.meta.last_row_id }, 201);
     } catch (cause) {
       return error(cause instanceof Error ? cause.message : "Could not save provider");
+    }
+  }
+
+  const providerHealthMatch = url.pathname.match(/^\/admin\/providers\/(\d+)\/(health|models)$/);
+  if (providerHealthMatch && request.method === "GET") {
+    const providerId = Number(providerHealthMatch[1]);
+    const mode = providerHealthMatch[2];
+    const started = Date.now();
+    try {
+      const { response, models } = await inspectProviderCatalog(env, providerId, request.signal);
+      const latencyMs = Date.now() - started;
+      if (mode === "health") {
+        return json({
+          providerId,
+          status: response.ok && models.length >= 0 ? "healthy" : response.status === 429 || response.status >= 500 ? "degraded" : "unhealthy",
+          httpStatus: response.status,
+          latencyMs,
+          modelCount: models.length,
+        });
+      }
+      if (!response.ok) return error("Provider model discovery failed with HTTP " + response.status, 502, "upstream_error");
+      return json({ providerId, data: models });
+    } catch (cause) {
+      if (mode === "health") {
+        return json({
+          providerId,
+          status: "unreachable",
+          latencyMs: Date.now() - started,
+          error: cause instanceof Error ? cause.message : "Provider request failed",
+        }, 200);
+      }
+      return error(cause instanceof Error ? cause.message : "Provider model discovery failed", 502, "upstream_error");
     }
   }
 
