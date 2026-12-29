@@ -122,3 +122,6 @@ npx wrangler secret put SETUP_CODE
 The setup request must include this code as `setupCode` alongside the administrator email and password. If the secret is absent, remote setup returns `503 setup_unavailable`; an incorrect or missing code returns `403 setup_code_required`. Do not put the code in `wrangler.toml`, source control, or client-side assets.
 
 Dashboard authentication is still a partial port: password changes, reset flows, durable lockouts, OIDC, desktop sessions and full lifecycle parity remain unimplemented.
+### Storage architecture prototype (local only)
+
+An isolated D1-vs-SQLite-Durable-Objects comparison harness is available under `prototypes/storage/`. It has its own Wrangler config (`wrangler.storage-prototype.toml`), D1 migration directory, and package scripts. It is not imported by the production Worker and must not be deployed. See [`prototypes/storage/README.md`](./prototypes/storage/README.md) for local commands and the correctness checklist.
