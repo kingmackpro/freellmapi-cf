@@ -21,7 +21,7 @@
 ### Small checklist 1.2 — Automated and feature-level inventory
 - [x] Add the first-pass scanner at `cloudflare/scripts/audit-runtime.mjs`.
 - [x] Execute the scanner against the uploaded `cloudflare/worker-validation` snapshot: 961 files scanned, 2,281 raw matches (179 Node built-in imports, 52 filesystem imports, 1,588 `process` references, 155 filesystem-global references, 148 timer references, 100 SQLite-driver references, 25 native-image references, 9 network-agent references, 2 Node-stream references, 7 child-process references and 16 async-local-storage references).
-- [~] Review scanner false positives/false negatives and distinguish test-only, Node-server-only and actual Worker dependency paths; the first scan is a broad inventory, not a Worker compatibility verdict.
+- [~] Review scanner false positives/false negatives and distinguish test-only, Node-server-only and actual Worker dependency paths; the first scan is a broad inventory, not a Worker compatibility verdict. The first split shows 1,823/2,281 matches in test files and 458 in non-test source; those 458 still require call-site classification and are not a count of Worker blockers.
 - [x] Map all 28 route modules to their mount paths, authentication boundaries, rate limits and direct dependency families in `cloudflare/ROUTE_MOUNT_MAP.md`.
 - [x] Map each route's direct service, DB, provider and runtime imports and propose repository-domain boundaries in `cloudflare/ROUTE_SERVICE_DEPENDENCY_MAP.md`.
 - [x] Map persistence and concurrency responsibilities for router, provider quota, rate limits, custom endpoints, model state, idempotency, cache, request logging and DB bootstrap in `cloudflare/CORE_SERVICE_PERSISTENCE_AUDIT.md`.
