@@ -1013,7 +1013,14 @@ async function inspectProviderCatalog(
 ): Promise<{ response: Response; models: Array<{ id: string; name: string; owned_by?: string }> }> {
   const provider = await env.DB.prepare(
     "SELECT id, name, base_url, api_key_enc, platform_id, adapter_type, adapter_config_json FROM providers WHERE id = ?",
-  ).bind(providerId).first<{ id: number; name: string; base_url: string; api_key_enc: string }>();
+  ).bind(providerId).first<{
+    id: number;
+    name: string;
+    base_url: string;
+    api_key_enc: string;
+    platform_id: string;
+    adapter_type: string;
+  }>();
   if (!provider) throw new Error("Provider not found");
   if (!isSupportedProviderAdapter(provider.platform_id, provider.adapter_type)) {
     throw new Error("Provider adapter is not supported by this Worker build");
