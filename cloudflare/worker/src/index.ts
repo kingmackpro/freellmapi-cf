@@ -158,6 +158,15 @@ async function issueSession(env: Env, email: string | null = null, status = 200)
   });
 }
 
+function dashboardLoginRateLimitResponse(blockedUntil: number | null): Response | null {
+  if (blockedUntil === null) return null;
+  const retryAfter = Math.max(1, Math.ceil((blockedUntil - Date.now()) / 1000));
+  return new Response(JSON.stringify({ error: { message: "Too many login attempts. Try again later.", type: "rate_limit_error" } }), {
+    status: 429,
+    headers: { ...JSON_HEADERS, ...CORS_HEADERS, "retry-after": String(retryAfter), "cache-control": "no-store" },
+  });
+}
+
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 5;
 const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
@@ -256,13 +265,8 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
     if (!email || typeof input.password !== "string") return error("Invalid email or password", 401, "authentication_error");
     const attempt = await consumeDashboardLoginAttempt(env, email);
-    if (attempt.blockedUntil !== null) {
-      const retryAfter = Math.max(1, Math.ceil((attempt.blockedUntil - Date.now()) / 1000));
-      return new Response(JSON.stringify({ error: { message: "Too many login attempts. Try again later.", type: "rate_limit_error" } }), {
-        status: 429,
-        headers: { ...JSON_HEADERS, ...CORS_HEADERS, "retry-after": String(retryAfter), "cache-control": "no-store" },
-      });
-    }
+    const limited = dashboardLoginRateLimitResponse(attempt.blockedUntil);
+    if (limited) return limited;
     const admin = await env.DB.prepare("SELECT email, password_salt, password_hash FROM dashboard_admins WHERE id = 1")
       .first<{ email: string | null; password_salt: string; password_hash: string }>();
     if (!admin || email !== (admin.email || "")) return error("Invalid email or password", 401, "authentication_error");
@@ -316,6 +320,9 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
   if (url.pathname === "/admin/login" && request.method === "POST") {
     let input: { password?: unknown };
     try { input = await request.json() as { password?: unknown }; } catch { return error("Invalid JSON"); }
+    const attempt = await consumeDashboardLoginAttempt(env, "legacy-admin");
+    const limited = dashboardLoginRateLimitResponse(attempt.blockedUntil);
+    if (limited) return limited;
     const admin = await env.DB.prepare("SELECT email, password_salt, password_hash FROM dashboard_admins WHERE id = 1")
       .first<{ email: string | null; password_salt: string; password_hash: string }>();
     if (!admin || typeof input.password !== "string") return error("Invalid password", 401, "authentication_error");
@@ -324,6 +331,7 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     if (!equalBytes(new TextEncoder().encode(candidate), new TextEncoder().encode(admin.password_hash))) {
       return error("Invalid password", 401, "authentication_error");
     }
+    await clearDashboardLoginAttempts(env, "legacy-admin");
     return issueSession(env, admin.email ?? null);
   }
   if (url.pathname === "/admin/logout" && request.method === "POST") {
