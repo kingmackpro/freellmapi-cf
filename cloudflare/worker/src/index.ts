@@ -390,7 +390,7 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     }
     const code = generatePasswordResetCode();
     const codeHash = await sha256("dashboard-reset:" + code);
-    const saved = await env.DB.prepare("UPDATE dashboard_password_resets SET code_hash = ?, expires_at = ? WHERE id = 1 AND last_requested_at = ?")
+    const saved = await env.DB.prepare("UPDATE dashboard_password_resets SET code_hash = ?, expires_at = ?, attempts = 0 WHERE id = 1 AND last_requested_at = ?")
       .bind(codeHash, now + 15 * 60 * 1000, now).run();
     if (saved.meta.changes > 0) {
       console.info("[FreeLLMAPI] Password-reset code: " + code);
@@ -409,12 +409,23 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     const now = Date.now();
     const codeHash = await sha256("dashboard-reset:" + input.resetCode.trim().toUpperCase());
     const active = await env.DB.prepare("SELECT code_hash, expires_at FROM dashboard_password_resets WHERE id = 1")
-      .first<{ code_hash: string | null; expires_at: number | null }>();
-    if (!active?.code_hash || !active.expires_at || active.expires_at <= now ||
-        !equalBytes(new TextEncoder().encode(codeHash), new TextEncoder().encode(active.code_hash))) {
-      if (active?.expires_at && active.expires_at <= now) {
-        await env.DB.prepare("DELETE FROM dashboard_password_resets WHERE id = 1").run();
-      }
+      .first<{ code_hash: string | null; expires_at: number | null; attempts: number }>();
+    if (!active?.code_hash || !active.expires_at) {
+      return error("Invalid or expired reset code", 403, "authentication_error");
+    }
+    if (active.expires_at <= now) {
+      await env.DB.prepare("UPDATE dashboard_password_resets SET code_hash = NULL, expires_at = NULL, attempts = 0 WHERE id = 1").run();
+      return error("Invalid or expired reset code", 403, "authentication_error");
+    }
+    if (!equalBytes(new TextEncoder().encode(codeHash), new TextEncoder().encode(active.code_hash))) {
+      // Count failed guesses atomically; the fifth invalid code consumes the
+      // active grant. This limits online guessing even when the operator logs
+      // are exposed to an untrusted network.
+      await env.DB.prepare(`UPDATE dashboard_password_resets
+        SET attempts = attempts + 1,
+            code_hash = CASE WHEN attempts + 1 >= 5 THEN NULL ELSE code_hash END,
+            expires_at = CASE WHEN attempts + 1 >= 5 THEN NULL ELSE expires_at END
+        WHERE id = 1 AND expires_at > ?`).bind(now).run();
       return error("Invalid or expired reset code", 403, "authentication_error");
     }
     const salt = crypto.getRandomValues(new Uint8Array(16));
