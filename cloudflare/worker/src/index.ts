@@ -704,12 +704,24 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
 
   const apiKeyMatch = url.pathname.match(/^\/admin\/api-keys\/(\d+)$/);
   if (apiKeyMatch && request.method === "PATCH") {
-    let input: { enabled?: unknown };
-    try { input = await request.json() as { enabled?: unknown }; }
+    let input: { enabled?: unknown; label?: unknown };
+    try { input = await request.json() as { enabled?: unknown; label?: unknown }; }
     catch { return error("Request body must be valid JSON"); }
-    if (typeof input.enabled !== "boolean") return error("enabled must be a boolean");
-    await env.DB.prepare("UPDATE client_keys SET enabled = ? WHERE id = ?")
-      .bind(input.enabled ? 1 : 0, Number(apiKeyMatch[1])).run();
+    const updates: string[] = [];
+    const values: unknown[] = [];
+    if (input.enabled !== undefined) {
+      if (typeof input.enabled !== "boolean") return error("enabled must be a boolean");
+      updates.push("enabled = ?");
+      values.push(input.enabled ? 1 : 0);
+    }
+    if (input.label !== undefined) {
+      if (typeof input.label !== "string" || !input.label.trim()) return error("label must be a non-empty string");
+      updates.push("label = ?");
+      values.push(input.label.trim().slice(0, 100));
+    }
+    if (!updates.length) return error("Provide enabled and/or label to update");
+    values.push(Number(apiKeyMatch[1]));
+    await env.DB.prepare("UPDATE client_keys SET " + updates.join(", ") + " WHERE id = ?").bind(...values).run();
     return json({ success: true });
   }
   if (apiKeyMatch && request.method === "DELETE") {
