@@ -292,30 +292,10 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     return json({ configured: !!admin, authenticated });
   }
   if (url.pathname === "/admin/setup" && request.method === "POST") {
-    const existing = await env.DB.prepare("SELECT id FROM dashboard_admins WHERE id = 1").first();
-    if (existing) return error("Dashboard has already been initialized", 409);
-    let input: { password?: unknown };
-    try { input = await request.json() as { password?: unknown }; } catch { return error("Invalid JSON"); }
-    if (typeof input.password !== "string" || input.password.length < 12) return error("Password must be at least 12 characters");
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const saltText = btoa(String.fromCharCode(...salt));
-    const hash = await passwordHash(input.password, salt);
-    try {
-      await env.DB.prepare("INSERT INTO dashboard_admins (id, password_salt, password_hash) VALUES (1, ?, ?)")
-        .bind(saltText, hash).run();
-    } catch {
-      return error("Setup was already claimed. Reload and sign in.", 409);
-    }
-    if (!env.CREDENTIAL_ENCRYPTION_KEY) {
-      const existingKey = await env.DB.prepare("SELECT name FROM system_secrets WHERE name = 'credential_key'").first();
-      if (!existingKey) {
-        const key = crypto.getRandomValues(new Uint8Array(32));
-        await env.DB.prepare("INSERT INTO system_secrets (name, value) VALUES ('credential_key', ?)")
-          .bind(btoa(String.fromCharCode(...key))).run();
-      }
-    }
-    const admin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
-    return issueSession(env, admin?.email ?? null);
+    // This legacy MVP endpoint predates the SETUP_CODE-protected dashboard
+    // setup flow. Keeping it open would let the first public visitor claim
+    // administrator ownership, so all new installations must use /api/auth/setup.
+    return error("Legacy setup is disabled. Use /api/auth/setup with the configured setup code.", 410, "legacy_setup_disabled");
   }
   if (url.pathname === "/admin/login" && request.method === "POST") {
     let input: { password?: unknown };
