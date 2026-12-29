@@ -19,6 +19,15 @@ describe('normalizeHostedProviderBaseUrl', () => {
     'https://127.0.0.1/v1',
     'https://10.0.0.8/v1',
     'https://169.254.169.254/latest',
+    // WHATWG URL canonicalizes non-decimal and abbreviated IPv4 forms to
+    // dotted decimal. The hosted endpoint policy must reject those too.
+    'https://2130706433',
+    'https://0177.0.0.1',
+    'https://0x7f000001',
+    'https://127.1',
+    'https://0',
+    'https://4294967295',
+    'https://[::ffff:127.0.0.1]',
     'https://[::1]/v1',
     'https://provider.local/v1',
     'https://provider.internal/v1',
