@@ -1,5 +1,5 @@
 import { fetchProviderWithHeaderTimeout, normalizeHostedProviderBaseUrl } from "./provider-transport.js";
-import { buildOpenAICompatibleRequest, createOpenAICompatibleResponse } from "./openai-compatible.js";
+import { buildOpenAICompatibleRequest, createOpenAICompatibleResponse, shouldFallbackToNextProvider } from "./openai-compatible.js";
 
 export interface Env {
   DB: D1Database;
@@ -329,14 +329,13 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
         return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
       }
 
-      const detail = (await upstream.text()).slice(0, 500);
-      failures.push(`${provider.name}: HTTP ${upstream.status} ${detail}`);
-      if (upstream.status < 500 && upstream.status !== 429) {
-        return new Response(detail, {
-          status: upstream.status,
-          headers: { ...CORS_HEADERS, "content-type": upstream.headers.get("content-type") || "application/json" },
-        });
+      if (!shouldFallbackToNextProvider(upstream.status)) {
+        // Preserve the complete upstream error envelope and useful headers for
+        // client errors; do not truncate a structured provider diagnostic.
+        return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
       }
+      const detail = (await upstream.text()).slice(0, 500);
+      failures.push(provider.name + ": HTTP " + upstream.status + " " + detail);
     } catch (cause) {
       failures.push(`${provider.name}: ${cause instanceof Error ? cause.message : "request failed"}`);
     }
