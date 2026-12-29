@@ -48,7 +48,7 @@
 - [x] Configure SPA fallback for deep links.
 - [x] Configure Worker-first routing for health, admin, API and protocol paths.
 - [x] Remove the embedded MVP dashboard from the root production path.
-- [!] Verify browser API base URL, auth token behavior and refresh handling — source inspection confirms the client uses same-origin `BASE_URL` requests and a localStorage Bearer token, but the Worker still exposes a different `/admin/*` cookie-session MVP and does not implement the original `/api/auth/*` contract. This is a confirmed integration blocker, not a passing check.
+- [~] Port original dashboard authentication contract — added `/api/auth/status`, `/setup`, `/login`, `/logout`, and `/me` with Bearer-token session responses and D1-backed token hashes; email column migration added. Still pending browser integration, lockout/rate-limit parity, password changes, reset flows, OIDC, desktop session behavior and runtime verification.
 - [ ] Verify asset serving with Wrangler locally (not yet run; CI workflow currently builds assets and typechecks only).
 - [~] Make missing `/api/*`, `/v1beta/*`, and `/mcp/*` routes fail explicitly as JSON `501 not_implemented` instead of incorrectly receiving SPA `index.html`; full original dashboard `/api/*` contract remains unimplemented.
 
@@ -93,7 +93,7 @@
 ## Main objective 4 — Port authentication, secrets and security
 
 ### Small checklist 4.1 — Identity and sessions
-- [ ] Port setup, login, logout, password changes and session revocation.
+- [~] Port setup, login, logout and `/me` using the original email/password + Bearer-token shape; password changes, reset flows, durable lockouts, OIDC, desktop session and complete session lifecycle remain.
 - [ ] Port OIDC and callback flows where supported.
 - [ ] Replace in-memory lockouts and reauthentication state with durable shared state.
 - [ ] Validate cookie, redirect and trusted-origin behavior.
@@ -221,7 +221,7 @@ No implementation task has been marked failed yet. A task is marked `[!]` only a
 
 | Task | Status | Evidence / reason | Next action |
 |---|---|---|---|
-| 2.2 browser auth/API contract | Blocked | Original client uses `/api/*` and a localStorage Bearer token; Worker MVP uses `/admin/*` and an HttpOnly cookie. API routes are not yet ported. | Port the original auth and admin API contract; do not change the client contract just to fit the MVP. |
+| 2.2 original auth parity | In progress | `/api/auth/status`, `setup`, `login`, `logout`, and `me` now return/use Bearer-token sessions; migration `0003_dashboard_email.sql` adds administrator email. Full security and browser validation remain. | Finish auth lifecycle/security parity, then port the dashboard's remaining `/api/*` routes. |
 
 ## Future changes / decisions register
 
@@ -236,8 +236,8 @@ No implementation task has been marked failed yet. A task is marked `[!]` only a
 ## Current execution pointer
 
 **Current main objective:** Main objective 2 — build the Cloudflare runtime shell and preserve the original GUI.  
-**Current small checklist:** 2.2 — original React asset integration (in progress).  
-**Completed in this pass:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed. The future CI checklist includes dashboard build, Worker typecheck, Wrangler bundle and runtime smoke tests.  
+**Current small checklist:** 2.2 — original React asset integration (in progress); original auth endpoints are now being ported.  
+**Completed in this pass:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed. The future CI checklist includes dashboard build, Worker typecheck, Wrangler bundle and runtime smoke tests.  
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.  
-**Next task:** install Worker dependencies, build the client, run Worker typecheck and Wrangler local smoke tests; fix actual errors before proceeding to the Express bridge.  
+**Next task:** complete auth lifecycle/security parity, inspect original dashboard API endpoint dependencies, and begin porting the highest-dependency shared admin endpoints. GitHub Actions and validation remain postponed until development is complete.  
 **No production deployment has been attempted.**
