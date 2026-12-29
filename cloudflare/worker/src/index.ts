@@ -513,7 +513,7 @@ async function listModels(env: Env): Promise<Response> {
 
 async function getModel(env: Env, modelId: string): Promise<Response> {
   const model = await env.DB.prepare(`
-    SELECT p.model_alias AS id, 'model' AS object, p.name AS owned_by
+    SELECT p.model_alias AS id, 'model' AS object, 0 AS created, p.name AS owned_by
     FROM providers p
     WHERE p.enabled = 1 AND p.model_alias = ?
     ORDER BY p.priority ASC, p.id ASC LIMIT 1
