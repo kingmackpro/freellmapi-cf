@@ -939,7 +939,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
   }
 
   const { results } = await env.DB.prepare(
-    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority FROM providers WHERE enabled = 1 AND model_alias = ? ORDER BY priority ASC, id ASC",
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id = 'custom' AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
   ).bind(body.model).all<ProviderRow & { model_alias: string }>();
 
   if (!results.length) {
