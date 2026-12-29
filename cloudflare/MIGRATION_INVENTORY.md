@@ -8,11 +8,7 @@
 
 ## Corrected inventory count
 
-The current original repository directory contains **33 migration modules**, not 68:
-- **1 legacy baseline**: `20260101_000000_legacy_baseline.ts`
-- **32 incremental migrations**: listed below and registered in `DEFAULT_MIGRATIONS`.
-
-The earlier 68-file figure in the Cloudflare port notes was incorrect. The count must not be used as the migration target. The authoritative order is the `DEFAULT_MIGRATIONS` array, not an assumed alphabetical order. The registry places `20260819_000001_custom_model_tombstones.ts` before `20260820_000001_playground_conversations.ts`; preserve the actual `DEFAULT_MIGRATIONS` order rather than relying on directory listing order.
+The current source snapshot on `main` has **67 registered migration modules**: one legacy baseline plus 66 incremental migrations. The 32 incremental migrations documented in the first audit are now joined by 34 later migrations listed in the addendum below. The `DEFAULT_MIGRATIONS` array is authoritative; it is not alphabetical. It places `20260819_000001_custom_model_tombstones.ts` before `20260820_000001_playground_conversations.ts` and also contains several other non-date-ordered entries. There are 68 migration imports in `defaults.ts`, but one imported module (`20261028_000001_custom_media_endpoint_identity.ts`) is not present in `DEFAULT_MIGRATIONS`; it is an unregistered migration candidate and must not be counted as applied until its omission is resolved. This is a source-registry discrepancy, not proof that the migration ran.
 
 ## Baseline schema
 
@@ -77,7 +73,7 @@ The baseline defines 12 named indexes in its SQL, adds eight columns with follow
 | 31 | `20260903_000001_mcp_enabled_default.ts` | None | Seeds MCP setting based on whether provider keys already exist; preserves an existing operator value |
 | 32 | `20260903_000002_response_cache.ts` | Creates response-cache table and expiry index | Persists plaintext model response bodies when persistence is enabled; requires explicit data-protection review |
 
-The 12 tables created after the baseline are: `catalog_model_tombstones`, `model_overrides`, `request_hourly`, `request_attempts`, `url_tokens`, `client_profiles`, `custom_model_tombstones`, `playground_conversations`, `server_logs`, `backups`, `idempotency_claims`, and `response_cache`.
+The initial audit identified 12 post-baseline tables. The later registered migrations add further tables including `key_monthly_usage`, `model_probe_status`, `search_requests`, `decision_requests`, `cloudflare_neuron_usage`, `user_oidc_identities`, `model_egress`, `playground_attachments`, and `routing_tiers`; monthly usage migrations also create triggers. See the addendum for the complete later effects.
 
 ## Cloudflare port implications
 
@@ -105,3 +101,57 @@ The 12 tables created after the baseline are: `catalog_model_tombstones`, `model
 - `server/src/db/types.ts` — synchronous database abstraction contract.
 - All 32 incremental migration modules.
 - `server/src/db/migrations/20260101_000000_legacy_baseline.ts` — baseline table/index inventory and migration structure.
+
+
+## Registry refresh addendum — 2026-12-29 source snapshot
+
+A fresh read of `server/src/db/migrate/defaults.ts` found 67 registered modules (1 baseline + 66 incremental), rather than the 33 modules in the first audit. The original 32-row table above remains valid for those earlier modules; the following 34 registered incremental modules were added later.
+
+| # | File | Schema effect | Data/behavior effect |
+|---:|---|---|---|
+| 33 | `20260901_000003_request_caller.ts` | Adds `requests.caller` | Records the inference/API surface that produced a request |
+| 34 | `20260904_000001_key_monthly_budget.ts` | Adds per-key monthly request and token cap columns | Enables key-specific monthly budget enforcement |
+| 35 | `20260913_000001_request_model_attribution.ts` | Adds `requests.model_db_id` and index | Backfills request rows to their concrete model row |
+| 36 | `20260914_000001_key_monthly_usage.ts` | Creates `key_monthly_usage` | Trigger-maintained monthly per-key request/token aggregates; preserve trigger semantics |
+| 37 | `20260915_000001_quota_snapshot_freshness.ts` | Adds quota-balance lookup index | Reconciles freshness of existing quota snapshots; marks uncertain observations conservatively |
+| 38 | `20260930_000001_custom_endpoint_group_label.ts` | Adds `api_keys.group_label` | Stores operator grouping labels for custom endpoints |
+| 39 | `20261007_000001_model_probe_status.ts` | Creates `model_probe_status` and probe-time index | Persists model probe results/status |
+| 40 | `20261013_000001_search_engines.ts` | Creates `search_requests` and two analytics indexes | Persists search-engine request analytics |
+| 41 | `20261016_000001_decision_requests.ts` | Creates `decision_requests` and two analytics indexes | Persists decision-model request analytics |
+| 42 | `20261017_000001_llmtr_reenable_keys.ts` | None | Re-enables eligible LLMTR keys and stores a one-time migration marker |
+| 43 | `20261017_000002_remove_github_provider.ts` | None | Removes GitHub provider model/key data with preservation/rollback marker logic |
+| 44 | `20261017_233153_request_failure_attribution.ts` | Adds `requests.failure_attribution` | Records provider-moment versus model-scoped failure classification |
+| 45 | `20261019_000001_remove_auray_provider.ts` | None | Removes Auray provider rows and records a reversible migration snapshot/marker |
+| 46 | `20261020_000001_key_last_healthy_at.ts` | Adds `api_keys.last_healthy_at` | Stores last successful key-health timestamp |
+| 47 | `20261104_000001_cloudflare_neuron_usage.ts` | Creates `cloudflare_neuron_usage` | Persists Cloudflare Workers AI neuron consumption |
+| 48 | `20261105_000001_key_verification_basis.ts` | Adds `api_keys.verification_basis` | Distinguishes how a key's verification state was established |
+| 49 | `20261111_000001_model_monthly_usage.ts` | Creates `model_monthly_usage` | Trigger-maintained monthly per-model token aggregates |
+| 50 | `20261111_000002_profile_routing_strategy.ts` | Adds `profiles.routing_strategy` | Persists per-profile routing strategy |
+| 51 | `20261117_000001_embedding_rate_limits.ts` | Adds RPM/RPD/TPM/TPD columns to `embedding_models` | Enables embedding-specific rate-limit metadata |
+| 52 | `20261117_000002_custom_embedding_input_type.ts` | Adds `embedding_models.input_type` | Preserves provider-specific embedding input mode |
+| 53 | `20261118_000001_embedding_source_provenance.ts` | Adds `embedding_models.source` | Backfills user/catalog ownership so sync prunes only catalog-owned rows |
+| 54 | `20261124_000001_oidc_identities.ts` | Creates `user_oidc_identities`; adds auth-source and reauthentication columns to users/sessions | Adds OIDC identity mapping and session auth provenance |
+| 55 | `20261125_000001_media_source_provenance.ts` | Adds `media_models.source` | Backfills user/catalog ownership for safe media catalog pruning |
+| 56 | `20261130_000001_custom_decision_format.ts` | Adds `media_models.decision_format` | Stores provider-specific decision response format |
+| 57 | `20261201_000001_request_attempts_pointer.ts` | Adds `requests.attempts_request_id` | Points to the request row that owns the detailed attempt trace |
+| 58 | `20261203_000001_chain_retirement_mark.ts` | Adds retirement markers to profile-chain tables and installs triggers | Distinguishes upstream retirement disables from operator disables; preserve trigger behavior |
+| 59 | `20261209_000001_chain_keyword_rules.ts` | Adds profile chain keyword-rule columns | Persists routing-chain keyword rules |
+| 60 | `20261209_000002_model_egress.ts` | Creates `model_egress` | Stores per-model direct/proxy egress policy |
+| 61 | `20261211_000001_playground_attachments.ts` | Creates `playground_attachments` with content-hash uniqueness | Backfills attachment references in conversation JSON; stores attachment bytes in SQLite BLOBs today |
+| 62 | `20261216_000001_tombstone_catalog_ack.ts` | Adds `catalog_model_tombstones.catalog_ack` | Tracks when a catalog has acknowledged upstream retirement |
+| 63 | `20261222_000001_provider_daily_caps.ts` | Adds per-key daily request/token cap columns | Adds explicit provider-key daily cap overrides |
+| 64 | `20261223_000001_routing_tiers.ts` | Creates `routing_tiers`; adds `profile_models.tier_id` and index | Adds ranked routing tiers within profiles |
+| 65 | `20261224_000001_remove_logfare_provider.ts` | None | Removes Logfare provider rows with a reversible migration marker/snapshot |
+| 66 | `20261227_000001_remove_onomeo_provider.ts` | None | Removes Onomeo provider rows with a reversible migration marker/snapshot |
+
+### Imported but not registered
+
+`defaults.ts` imports `20261028_000001_custom_media_endpoint_identity.ts`, but the module has no filename constant and is absent from `DEFAULT_MIGRATIONS`. Its source rebuilds `media_models` to add endpoint-scoped uniqueness, preserves the AUTOINCREMENT high-water mark, adds `requests.media_model_db_id`, and backfills modality-specific request attribution. Because it is not registered, the migration runner will not execute it through the default registry. The Cloudflare port must not silently assume those changes are present in every source database. Confirm whether this is an accidental registry omission, a deliberately staged migration, or superseded work before deciding how to include its schema/data effects.
+
+### Registry validation rules
+
+- Count only entries in `DEFAULT_MIGRATIONS` as registered migrations.
+- Treat imports not referenced by the registry as orphan candidates requiring review.
+- Preserve the exact array order, not filename sorting.
+- Recompute this inventory against the source registry before generating Cloudflare migrations; the source is actively evolving.
+- Rehearse the media endpoint identity rebuild separately because it changes uniqueness and request attribution, and its downgrade explicitly refuses duplicate identities.
