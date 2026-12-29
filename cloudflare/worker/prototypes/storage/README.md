@@ -36,6 +36,12 @@ The credential value in this harness is a dummy ciphertext string. Do not use re
 
 ## Local experiment
 
+First run the local SQLite SQL-semantics check (Python 3 standard library; this is not a D1/DO runtime test):
+
+```sh
+python3 prototypes/storage/sqlite-smoke-test.py
+```
+
 From `cloudflare/worker`:
 
 ```sh
@@ -101,8 +107,8 @@ The prototype Worker rejects non-local hostnames. It is not intended to be deplo
 
 | Check | D1 | SQLite Durable Object |
 |---|---|---|
-| Local typecheck | NOT RUN | NOT RUN |
-| Round-trip + tenant isolation | PENDING | PENDING |
+| Local Python SQLite SQL-semantics smoke test | PASS (4 tests) | SQL patterns only; not a DO runtime test |
+| Wrangler round-trip + tenant isolation | PENDING | PENDING |
 | Atomic rollback | PENDING | PENDING |
 | 40-way cooldown race | PENDING | PENDING |
 | Idempotent request log | PENDING | PENDING |
