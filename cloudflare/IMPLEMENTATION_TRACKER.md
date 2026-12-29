@@ -235,6 +235,15 @@
 - [ ] Specialized/custom endpoints and non-standard transports.
 - [ ] Provider health checks, model discovery and quota polling.
 
+### Small checklist 5.1b — On-demand provider health and catalog discovery
+- [x] Add an authenticated provider health endpoint for a configured provider ID.
+- [x] Probe the validated provider `/models` endpoint using the encrypted credential inside the Worker.
+- [x] Apply the shared provider response-header timeout and request cancellation to catalog probes.
+- [x] Normalize OpenAI-style `data` and Ollama-style `models` catalog entries.
+- [x] Add a model-discovery endpoint that returns only public model metadata.
+- [x] Return health state, HTTP status, latency and model count without exposing credentials.
+- [x] Add route integration fixtures for healthy and invalid-credential provider responses.
+- [ ] Port provider-specific validation rules, scheduled health polling and quota observation endpoints.
 ### Small checklist 5.3 — Network feature decisions
 - [ ] Prototype outbound HTTP proxy support.
 - [ ] Prototype required SOCKS proxy support or document an explicit hosted limitation.
@@ -427,9 +436,9 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 170/298 checklist items (57.0%).
+- **Completed:** 177/306 checklist items (57.8%).
 - **In progress:** 11.
-- **Not started:** 115.
+- **Not started:** 116.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
