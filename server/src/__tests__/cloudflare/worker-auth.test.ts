@@ -194,6 +194,8 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     await addProvider(adminToken, 'Primary Provider', 'public/model', 'vendor/primary', 10);
     const clientKey = await createClientKey(adminToken);
 
+    const unauthenticated = await call('/v1/models', 'GET', undefined, undefined, env);
+    expect(unauthenticated.status).toBe(401);
     const list = await call('/v1/models', 'GET', undefined, clientKey, env);
     expect(list.status).toBe(200);
     const catalog = await list.json() as { data: Array<{ id: string; created: number; owned_by: string }> };
@@ -203,6 +205,9 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     const detail = await call('/v1/models/public%2Fmodel', 'GET', undefined, clientKey, env);
     expect(detail.status).toBe(200);
     expect(await detail.json()).toMatchObject({ id: 'public/model', object: 'model', created: 0, owned_by: 'Primary Provider' });
+    const missing = await call('/v1/models/not-configured', 'GET', undefined, clientKey, env);
+    expect(missing.status).toBe(404);
+    expect((await missing.json() as { error: { type: string } }).error.type).toBe('model_not_found');
 
     const providers = await call('/admin/providers', 'GET', undefined, adminToken, env);
     const providerRows = await providers.json() as { data: Array<{ id: number; name: string }> };
