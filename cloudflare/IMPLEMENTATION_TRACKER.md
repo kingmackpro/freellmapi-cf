@@ -65,8 +65,8 @@
 **Outcome:** One primary data architecture with full schema parity and safe migration.
 
 ### Small checklist 3.1 — Storage decision prototype
-- [~] Prototype D1 async repository operations for credential metadata, models, settings, cooldowns and request logs — isolated repository and D1 schema added; local execution pending.
-- [~] Prototype SQLite-backed Durable Object storage for the same contract — per-tenant object with async RPC methods and synchronous SQL added; local execution pending.
+- [x] Implement the isolated D1 async storage prototype for credential metadata, models, settings, cooldowns and request logs; local Wrangler validation remains a separate pending gate.
+- [x] Implement the isolated SQLite-backed Durable Object storage prototype for the same contract — per-tenant object with async RPC methods, synchronous SQL and transaction rollback check; local Wrangler validation remains a separate pending gate.
 - [~] Add concurrent cooldown-claim and transaction rollback probes — harness implemented for both backends; equivalent SQLite SQL-semantics tests pass locally, but D1/DO runtime results remain pending.
 - [~] Add request-log persistence after provider work — harness records logs after the simulated operation and checks idempotency; real provider-stream integration and D1/DO runtime test remain.
 - [x] Validate the SQL semantics locally with a reproducible Python SQLite smoke test (4 tests: rollback, cooldown single-winner, tenant-scoped isolation and idempotent logs). This does not replace Wrangler/D1/DO runtime testing.
