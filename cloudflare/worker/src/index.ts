@@ -326,8 +326,11 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     await clearDashboardLoginAttempts(env, "reauth:" + sessionHash);
     try {
       await env.DB.prepare("UPDATE dashboard_admins SET email = ? WHERE id = 1").bind(newEmail).run();
-    } catch {
-      return error("An account with that email already exists", 409, "email_taken");
+    } catch (cause) {
+      if (cause instanceof Error && /unique constraint/i.test(cause.message)) {
+        return error("An account with that email already exists", 409, "email_taken");
+      }
+      throw cause;
     }
     return json({ success: true, email: newEmail });
   }
