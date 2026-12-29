@@ -164,7 +164,7 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     let input: { email?: unknown; password?: unknown };
     try { input = await request.json() as { email?: unknown; password?: unknown }; } catch { return error("Invalid JSON"); }
     const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return error("A valid email is required");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error("A valid email is required");
     if (typeof input.password !== "string" || input.password.length < 8) return error("Password must be at least 8 characters");
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const saltText = btoa(String.fromCharCode(...salt));
@@ -238,16 +238,15 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
   if (url.pathname === "/admin/login" && request.method === "POST") {
     let input: { password?: unknown };
     try { input = await request.json() as { password?: unknown }; } catch { return error("Invalid JSON"); }
-    const admin = await env.DB.prepare("SELECT password_salt, password_hash FROM dashboard_admins WHERE id = 1")
-      .first<{ password_salt: string; password_hash: string }>();
+    const admin = await env.DB.prepare("SELECT email, password_salt, password_hash FROM dashboard_admins WHERE id = 1")
+      .first<{ email: string | null; password_salt: string; password_hash: string }>();
     if (!admin || typeof input.password !== "string") return error("Invalid password", 401, "authentication_error");
     const salt = base64ToBytes(admin.password_salt);
     const candidate = await passwordHash(input.password, salt);
     if (!equalBytes(new TextEncoder().encode(candidate), new TextEncoder().encode(admin.password_hash))) {
       return error("Invalid password", 401, "authentication_error");
     }
-    const admin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
-    return issueSession(env, admin?.email ?? null);
+    return issueSession(env, admin.email ?? null);
   }
   if (url.pathname === "/admin/logout" && request.method === "POST") {
     const session = cookieValue(request, "flc_session");
