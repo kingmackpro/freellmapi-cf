@@ -274,7 +274,7 @@
 
 
 ### Small checklist 6.1 — Core inference APIs
-- [ ] OpenAI chat completions and models.
+- [x] OpenAI chat completions and models for configured OpenAI-compatible providers (including legacy Completions and model list/retrieve endpoints).
 - [ ] OpenAI Responses.
 - [ ] Anthropic Messages.
 - [ ] Gemini / v1beta.
@@ -321,6 +321,21 @@
 - [x] Include the standard `created` field in model list and individual model retrieval objects.
 - [x] Expand CORS allowed methods to cover the dashboard's PATCH and DELETE admin operations.
 - [ ] Validate the new APIs with official SDKs and actual Cloudflare Workers/D1.
+### Small checklist 6.1d — Gemini generateContent protocol bridge
+- [x] Add Gemini `generateContent` and `streamGenerateContent` route dispatch under `/v1beta/models/{model}`.
+- [x] Authenticate Gemini requests using the client key in `x-goog-api-key` and the standard `key` query parameter.
+- [x] Translate Gemini system instructions and user/model text contents into chat messages.
+- [x] Translate Gemini inline image data into OpenAI-compatible image URL content parts.
+- [x] Translate Gemini function declarations and function calls into OpenAI-compatible tools/tool calls.
+- [x] Translate Gemini function responses into chat tool messages.
+- [x] Map generation temperature, top-p, max output tokens, stop sequences, candidate count and seed.
+- [x] Map Gemini function-calling modes and allowed function names.
+- [x] Convert chat completion choices, finish reasons and usage metadata into Gemini candidate responses.
+- [x] Convert streamed chat SSE deltas into Gemini SSE candidate events without buffering the full response.
+- [x] Convert upstream errors into Gemini error envelopes and preserve safe response headers.
+- [x] Explicitly reject safetySettings and thinkingConfig where equivalent upstream behavior cannot be guaranteed.
+- [x] Add pure Gemini mapping fixtures and Worker route integration coverage for JSON and streaming.
+- [ ] Validate the bridge with official Google GenAI SDKs and Cloudflare Workers runtime.
 ## Main objective 7 — Restore full dashboard/admin feature parity
 
 ### Small checklist 7.1 — Provider and model administration
@@ -412,7 +427,7 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 156/284 checklist items (54.9%).
+- **Completed:** 170/298 checklist items (57.0%).
 - **In progress:** 11.
 - **Not started:** 115.
 - **Blocked:** 1.
