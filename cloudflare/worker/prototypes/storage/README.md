@@ -88,3 +88,22 @@ curl -sS -X POST http://localhost:8787/compare -H 'content-type: application/jso
 ```
 
 D1 implements the atomic bundle with `DB.batch()`. The Durable Object uses `ctx.storage.transactionSync()` around synchronous SQL statements. Both are based on the current Cloudflare storage APIs; neither implementation should await provider network I/O inside the transaction.
+
+## Expected results
+
+- `roundtrip`: `roundtrip: true`, `tenantIsolation: true`, `idempotentLogRows: 1`, and `cooldownClaimed: true`.
+- `atomic-rollback`: `rolledBack: true`.
+- `cooldown-race` with concurrency 40: `winners: 1`.
+
+The prototype Worker rejects non-local hostnames. It is not intended to be deployed or exposed publicly.
+
+## Evidence log
+
+| Check | D1 | SQLite Durable Object |
+|---|---|---|
+| Local typecheck | NOT RUN | NOT RUN |
+| Round-trip + tenant isolation | PENDING | PENDING |
+| Atomic rollback | PENDING | PENDING |
+| 40-way cooldown race | PENDING | PENDING |
+| Idempotent request log | PENDING | PENDING |
+| Performance samples | PENDING | PENDING |
