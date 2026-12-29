@@ -48,9 +48,9 @@
 - [x] Configure SPA fallback for deep links.
 - [x] Configure Worker-first routing for health, admin, API and protocol paths.
 - [x] Remove the embedded MVP dashboard from the root production path.
-- [ ] Verify browser API base URL, auth token behavior and refresh handling.
+- [!] Verify browser API base URL, auth token behavior and refresh handling — source inspection confirms the client uses same-origin `BASE_URL` requests and a localStorage Bearer token, but the Worker still exposes a different `/admin/*` cookie-session MVP and does not implement the original `/api/auth/*` contract. This is a confirmed integration blocker, not a passing check.
 - [ ] Verify asset serving with Wrangler locally (not yet run).
-- [ ] Implement the original dashboard's `/api/*` backend contract before declaring the UI functional.
+- [~] Make missing `/api/*`, `/v1beta/*`, and `/mcp/*` routes fail explicitly as JSON `501 not_implemented` instead of incorrectly receiving SPA `index.html`; full original dashboard `/api/*` contract remains unimplemented.
 
 ### Small checklist 2.3 — Runtime shell quality gate
 - [ ] Worker typecheck passes.
@@ -237,7 +237,7 @@ No implementation task has been marked failed yet. A task is marked `[!]` only a
 
 **Current main objective:** Main objective 2 — build the Cloudflare runtime shell and preserve the original GUI.  
 **Current small checklist:** 2.2 — original React asset integration (in progress).  
-**Completed in this pass:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; README updated with build instructions and a parity warning.  
+**Completed in this pass:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; explicit JSON 501 responses added for unported API/protocol namespaces; CI workflow added to build the original dashboard, verify `client/dist/index.html`, and typecheck the Worker.  
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.  
 **Next task:** install Worker dependencies, build the client, run Worker typecheck and Wrangler local smoke tests; fix actual errors before proceeding to the Express bridge.  
 **No production deployment has been attempted.**
