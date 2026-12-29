@@ -543,3 +543,13 @@ Only completed checklist items count toward the percentage. In-progress items ar
 - [ ] Add native adapter implementations with per-platform golden fixtures; no native platform is claimed as supported yet.
 
 Validation from the local ZIP working copy: storage/auth SQLite suite 13/13 passed; ordered D1 migration suite 4/4 passed; standalone strict TypeScript check for provider-adapter.ts passed. Full Worker typecheck, Vitest, Wrangler runtime and live D1 remain unverified because npm dependencies could not be installed in this environment.
+
+
+### Adapter dispatch safety follow-up
+
+- [x] Restrict public model listing, model lookup, chat, embeddings, moderation, and Ollama tag discovery to the only enabled adapter pair (custom + openai_compatible).
+- [x] Reject unsupported adapter metadata during provider health/model inspection instead of probing it through generic OpenAI-compatible HTTP.
+- [x] Add a strict dispatch guard and four assertions covering accepted and rejected platform/adapter combinations.
+- [ ] Expand the static adapter registry only alongside a real adapter implementation and golden protocol tests.
+
+Local verification after this change: all 11 Worker TypeScript source files pass TypeScript syntax transpilation; the standalone adapter module passes strict typechecking; adapter selection/dispatch checks pass 10/10 direct Node assertions; D1 migration tests pass 4/4; storage/auth SQL tests pass 13/13. Full project typecheck and Vitest remain pending dependency installation.
