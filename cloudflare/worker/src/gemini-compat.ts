@@ -142,7 +142,10 @@ export function buildChatBodyFromGemini(
     if (generation[source] !== undefined) output[target] = generation[source];
   }
   const tools = functionDeclarationsToTools(body.tools);
-  if (tools) output.tools = tools;
+  if (tools) {
+    if (stream) throw new TypeError("Streaming Gemini function-call deltas are not yet supported by this compatibility bridge");
+    output.tools = tools;
+  }
   const choice = toolChoiceFromGemini(body.toolConfig);
   if (choice !== undefined) output.tool_choice = choice;
   if (generation.responseMimeType === "application/json") {
