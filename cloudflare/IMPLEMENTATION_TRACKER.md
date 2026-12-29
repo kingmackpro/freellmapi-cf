@@ -45,6 +45,8 @@
 - [x] Resolve image, video, media and specialist adapter identities without assuming generic chat capabilities.
 - [x] Resolve embedding/reranking and other non-chat adapter identities, including their dedicated validation paths where present.
 - [x] Resolve Cloudflare, ModelScope domestic/international, Pollinations, AI Horde and other dedicated adapter platform identities.
+- [x] Add a Node-side provider registry test for all 124 expected platform IDs and per-key custom endpoint resolution.
+- [ ] Execute the new registry test and the server test suite in a network-enabled checkout; source was authored but has not been run.
 - [~] Build provider-by-provider golden request/response/streaming/capability/validation fixtures for every dedicated adapter and representative generic adapters; source mapping is complete, but fixtures and runtime tests remain open.
 - [x] Audit all 67 registered migration modules (one baseline + 66 incremental) for first-pass SQL/schema/data effects; refresh the inventory and flag the imported-but-unregistered `20261028_000001_custom_media_endpoint_identity.ts` module in `cloudflare/MIGRATION_INVENTORY.md`.
 - [x] Confirm the current registry count and authoritative order: one legacy baseline plus 66 incremental modules from `DEFAULT_MIGRATIONS` (67 registered total; one additional imported module is not registered).
@@ -64,7 +66,7 @@
 - [x] Create a consolidated hosted Worker/local companion feature matrix in `cloudflare/HOSTED_LOCAL_SCOPE_MATRIX.md`.
 - [~] Resolve the open product decisions for local Ollama/Docker companion support, outbound HTTP/SOCKS proxy support and desktop/CLI relationship to the hosted API.
 
-**Small checklist status:** IN PROGRESS — baseline migration/schema/seed behavior, route mounts, direct service dependencies, provider registrations, middleware lifecycle and first-pass dashboard screen/API map are documented. The effective 124-call-site provider platform-to-adapter map is now complete; golden fixtures, transitive service/repository tracing, full shared-client API discovery, scanner execution and hosted-scope classification remain open.
+**Small checklist status:** IN PROGRESS — baseline migration/schema/seed behavior, route mounts, direct service dependencies, provider registrations, middleware lifecycle and first-pass dashboard screen/API map are documented. The effective 124-call-site provider platform-to-adapter map and a source-level registry identity test are committed; golden fixtures, transitive service/repository tracing, full shared-client API discovery, scanner execution, test execution and hosted-scope classification remain open.
 
 ## Main objective 2 — Build the Cloudflare runtime shell and preserve the original GUI
 
@@ -281,17 +283,17 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 ## Current execution pointer
 
 **Current main objective:** Main objective 1 — establish the baseline and full migration inventory.
-**Current small checklist:** 1.2 — automated and feature-level inventory. The 67-entry registered migration inventory (plus one imported-but-unregistered migration candidate), 17-table baseline schema manifest, machine-readable historical catalog manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, detailed routing/persistence runtime audit, dashboard first-pass map, shared dashboard component API audit, the 124-call-site provider platform map, and the expanded Keys/Media/Analytics/Playground child API scan are committed. Remaining work includes provider golden fixtures, deeper transitive dependency completion, the remaining page-child component tree and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
+**Current small checklist:** 1.2 — automated and feature-level inventory. The 67-entry registered migration inventory (plus one imported-but-unregistered migration candidate), 17-table baseline schema manifest, machine-readable historical catalog manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, detailed routing/persistence runtime audit, dashboard first-pass map, shared dashboard component API audit, the 124-call-site provider platform map, the provider registry identity test, and the expanded Keys/Media/Analytics/Playground child API scan are committed. Remaining work includes provider golden fixtures, deeper transitive dependency completion, the remaining page-child component tree and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
 **Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 67 registered migration modules enumerated and first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
-**Next task:** continue the remaining page-child component scan and build provider golden request/response/streaming fixtures now that the effective platform-to-adapter map is resolved. The shared shell API audit is complete; page components still need transitive endpoint reconciliation. The historical catalog manifest is committed, the source provider registry has 124 registration call sites mapped in `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`, and the source registry count is 67 registered migrations plus one imported-but-unregistered candidate. Routing/persistence and provider transport runtime boundaries are documented in their audit files. Worker middleware/runtime tests and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
+**Next task:** continue the remaining page-child component scan and build provider golden request/response/streaming fixtures now that the effective platform-to-adapter map is resolved. The shared shell API audit is complete; page components still need transitive endpoint reconciliation. The historical catalog manifest is committed, the source provider registry has 124 registration call sites mapped in `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`, and the source registry count is 67 registered migrations plus one imported-but-unregistered candidate. Routing/persistence and provider transport runtime boundaries are documented in their audit files. Worker middleware/runtime tests, the newly added provider registry test, and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
 **No production deployment has been attempted.**
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 55/174 checklist items (31.6%).
+- **Completed:** 56/176 checklist items (31.8%).
 - **In progress:** 10.
-- **Not started:** 107.
+- **Not started:** 108.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
