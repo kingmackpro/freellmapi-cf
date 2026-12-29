@@ -1,0 +1,212 @@
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import worker, { type Env } from '../../../../cloudflare/worker/src/index.js';
+
+type SqlStatement = {
+  get: (...params: unknown[]) => unknown;
+  all: (...params: unknown[]) => unknown[];
+  run: (...params: unknown[]) => { changes: number; lastInsertRowid: number | bigint };
+};
+
+class SqliteD1Statement {
+  private params: unknown[] = [];
+
+  constructor(private readonly statement: SqlStatement) {}
+
+  bind(...params: unknown[]): this {
+    this.params = params;
+    return this;
+  }
+
+  async first<T = unknown>(): Promise<T | null> {
+    return (this.statement.get(...this.params) ?? null) as T | null;
+  }
+
+  async all<T = unknown>(): Promise<{ results: T[] }> {
+    return { results: this.statement.all(...this.params) as T[] };
+  }
+
+  runSync() {
+    const result = this.statement.run(...this.params);
+    return {
+      success: true,
+      meta: { changes: result.changes, last_row_id: Number(result.lastInsertRowid) },
+    };
+  }
+
+  async run() {
+    return this.runSync();
+  }
+}
+
+class SqliteD1 {
+  constructor(private readonly db: InstanceType<typeof Database>) {}
+
+  prepare(sql: string): SqliteD1Statement {
+    return new SqliteD1Statement(this.db.prepare(sql) as unknown as SqlStatement);
+  }
+
+  async batch(statements: SqliteD1Statement[]) {
+    const transaction = this.db.transaction(() => statements.map((statement) => statement.runSync()));
+    return transaction();
+  }
+}
+
+const SCHEMA = `
+CREATE TABLE providers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, base_url TEXT NOT NULL,
+  model TEXT NOT NULL, model_alias TEXT NOT NULL, api_key_enc TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1, priority INTEGER NOT NULL DEFAULT 100,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE TABLE client_keys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, key_hash TEXT NOT NULL UNIQUE,
+  label TEXT NOT NULL DEFAULT 'API key', enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE TABLE dashboard_admins (
+  id INTEGER PRIMARY KEY CHECK(id = 1), password_salt TEXT NOT NULL,
+  password_hash TEXT NOT NULL, email TEXT
+);
+CREATE UNIQUE INDEX idx_dashboard_admins_email ON dashboard_admins(email) WHERE email IS NOT NULL;
+CREATE TABLE dashboard_sessions (
+  token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE system_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE dashboard_login_attempts (
+  email_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0, blocked_until INTEGER
+);
+CREATE TABLE dashboard_password_resets (
+  id INTEGER PRIMARY KEY CHECK(id = 1), code_hash TEXT, expires_at INTEGER,
+  last_requested_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
+);
+`;
+
+async function call(path: string, method = 'GET', body?: unknown, token?: string, env?: Env): Promise<Response> {
+  const request = new Request('https://worker.test' + path, {
+    method,
+    headers: {
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(token ? { authorization: 'Bearer ' + token } : {}),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!env) throw new Error('Test environment is required');
+  return worker.fetch(request, env);
+}
+
+describe('Cloudflare Worker dashboard auth lifecycle', () => {
+  let db: InstanceType<typeof Database>;
+  let env: Env;
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    db.exec(SCHEMA);
+    env = {
+      DB: new SqliteD1(db),
+      ASSETS: { fetch: async () => new Response('asset') },
+      SETUP_CODE: 'test-setup-code',
+    } as unknown as Env;
+  });
+
+  afterEach(() => {
+    db.close();
+    vi.restoreAllMocks();
+  });
+
+  async function setup(): Promise<string> {
+    const response = await call('/api/auth/setup', 'POST', {
+      email: 'admin@example.test',
+      password: 'correct-horse-battery',
+      setupCode: 'test-setup-code',
+    }, undefined, env);
+    expect(response.status).toBe(201);
+    return ((await response.json()) as { token: string }).token;
+  }
+
+  it('requires the setup code and disables the legacy public setup bypass', async () => {
+    const missingCode = await call('/api/auth/setup', 'POST', {
+      email: 'admin@example.test', password: 'correct-horse-battery',
+    }, undefined, env);
+    expect(missingCode.status).toBe(403);
+    expect((await missingCode.json() as { error: { type: string } }).error.type).toBe('setup_code_required');
+
+    const legacy = await call('/admin/setup', 'POST', { password: 'long-enough-password' }, undefined, env);
+    expect(legacy.status).toBe(410);
+  });
+
+  it('supports email changes and password changes with session invalidation', async () => {
+    const token = await setup();
+    const changedEmail = await call('/api/auth/change-email', 'POST', {
+      currentPassword: 'correct-horse-battery',
+      newEmail: 'new-admin@example.test',
+    }, token, env);
+    expect(changedEmail.status).toBe(200);
+    expect((await changedEmail.json() as { email: string }).email).toBe('new-admin@example.test');
+
+    const changedPassword = await call('/api/auth/change-password', 'POST', {
+      currentPassword: 'correct-horse-battery',
+      newPassword: 'new-correct-horse-battery',
+    }, token, env);
+    expect(changedPassword.status).toBe(200);
+    expect((await changedPassword.json() as { success: boolean }).success).toBe(true);
+
+    const oldSession = await call('/api/auth/me', 'GET', undefined, token, env);
+    expect(oldSession.status).toBe(401);
+    const oldLogin = await call('/api/auth/login', 'POST', {
+      email: 'new-admin@example.test', password: 'correct-horse-battery',
+    }, undefined, env);
+    expect(oldLogin.status).toBe(401);
+    const newLogin = await call('/api/auth/login', 'POST', {
+      email: 'new-admin@example.test', password: 'new-correct-horse-battery',
+    }, undefined, env);
+    expect(newLogin.status).toBe(200);
+  });
+
+  it('throttles repeated dashboard login attempts with Retry-After', async () => {
+    await setup();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const response = await call('/api/auth/login', 'POST', {
+        email: 'admin@example.test', password: 'wrong-password',
+      }, undefined, env);
+      expect(response.status).toBe(401);
+    }
+    const locked = await call('/api/auth/login', 'POST', {
+      email: 'admin@example.test', password: 'wrong-password',
+    }, undefined, env);
+    expect(locked.status).toBe(429);
+    expect(Number(locked.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+
+  it('issues a one-time reset code, consumes it and signs the operator back in', async () => {
+    const oldToken = await setup();
+    const log = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const requested = await call('/api/auth/forgot-password', 'POST', {}, undefined, env);
+    expect(requested.status).toBe(200);
+    const codeLine = log.mock.calls.map((args) => args.join(' ')).find((line) => line.includes('Password-reset code:'));
+    const code = codeLine?.match(/Password-reset code: ([A-HJ-NP-Z2-9]{10})/)?.[1];
+    expect(code).toBeTruthy();
+
+    const reset = await call('/api/auth/reset-password', 'POST', {
+      resetCode: code,
+      newPassword: 'reset-correct-horse-battery',
+    }, undefined, env);
+    expect(reset.status).toBe(200);
+    const session = await reset.json() as { success: boolean; token: string };
+    expect(session.success).toBe(true);
+    expect(session.token).toBeTruthy();
+
+    const oldSession = await call('/api/auth/me', 'GET', undefined, oldToken, env);
+    expect(oldSession.status).toBe(401);
+    const reusedCode = await call('/api/auth/reset-password', 'POST', {
+      resetCode: code,
+      newPassword: 'another-password-value',
+    }, undefined, env);
+    expect(reusedCode.status).toBe(403);
+    const newLogin = await call('/api/auth/login', 'POST', {
+      email: 'admin@example.test', password: 'reset-correct-horse-battery',
+    }, undefined, env);
+    expect(newLogin.status).toBe(200);
+  });
+});
