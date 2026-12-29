@@ -67,7 +67,8 @@ export default {
         otherTenant.getCredential(`${tenantId}-other`, credentialId)
       ]);
       await store.recordRequestLog(tenantId, { requestId, modelId, providerId: credentialId, statusCode: 200, durationMs: Math.round(performance.now() - started), createdAt: Date.now() });
-      return json({ backend: "d1", operation, roundtrip: !!credential && !!model && !!setting, tenantIsolation: foreignCredential === null, cooldownClaimed: claimed, durationMs: performance.now() - started });
+      const requestLogRows = await store.countRequestLogs(tenantId, requestId);
+      return json({ backend: "d1", operation, roundtrip: !!credential && !!model && !!setting, tenantIsolation: foreignCredential === null, idempotentLogRows: requestLogRows, cooldownClaimed: claimed, durationMs: performance.now() - started });
     }
 
     const id = env.TENANT_STORAGE.idFromName(tenantId);
@@ -92,6 +93,7 @@ export default {
       store.getCredential(credentialId), store.getModel(modelId), store.getSetting("prototype.mode"), otherStore.getCredential(credentialId)
     ]);
     await store.recordRequestLog({ requestId, modelId, providerId: credentialId, statusCode: 200, durationMs: Math.round(performance.now() - started), createdAt: Date.now() });
-    return json({ backend: "do", operation, roundtrip: !!credential && !!model && !!setting, tenantIsolation: foreignCredential === null, cooldownClaimed: claimed, durationMs: performance.now() - started });
+    const requestLogRows = await store.countRequestLogs(requestId);
+    return json({ backend: "do", operation, roundtrip: !!credential && !!model && !!setting, tenantIsolation: foreignCredential === null, idempotentLogRows: requestLogRows, cooldownClaimed: claimed, durationMs: performance.now() - started });
   },
 } satisfies ExportedHandler<Env>;
