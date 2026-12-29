@@ -144,7 +144,7 @@ async function passwordHash(password: string, salt: Uint8Array): Promise<string>
   return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function issueSession(env: Env, email: string | null = null, status = 200): Promise<Response> {
+async function issueSession(env: Env, email: string | null = null, status = 200, success = false): Promise<Response> {
   const token = randomToken();
   const hash = await sha256(token);
   const now = Date.now();
@@ -152,7 +152,7 @@ async function issueSession(env: Env, email: string | null = null, status = 200)
     .bind(hash, now + 7 * 24 * 60 * 60 * 1000, now).run();
   // Return the token in JSON to match the original browser client's Bearer
   // token contract. The browser stores it and sends it on subsequent /api calls.
-  return new Response(JSON.stringify({ token, ...(email ? { email } : {}) }), {
+  return new Response(JSON.stringify({ ...(success ? { success: true } : {}), token, ...(email ? { email } : {}) }), {
     status,
     headers: { ...JSON_HEADERS, "cache-control": "no-store" },
   });
@@ -433,7 +433,7 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     ]);
     if ((results[0]?.meta.changes ?? 0) === 0) return error("Invalid or expired reset code", 403, "authentication_error");
     const updatedAdmin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
-    return issueSession(env, updatedAdmin?.email ?? null);
+    return issueSession(env, updatedAdmin?.email ?? null, 200, true);
   }
 
   if (url.pathname === "/admin/status" && request.method === "GET") {
