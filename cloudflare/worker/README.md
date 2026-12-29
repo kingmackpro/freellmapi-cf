@@ -395,3 +395,10 @@ moderation, Gemini, Anthropic, Ollama and model-catalog requests that use the
 client credential. This is a simple per-key RPM ceiling; token-per-minute,
 daily request/token budgets, concurrency leases and provider-specific quota
 pools remain unported.
+
+
+The SQLite semantics smoke harness now also covers the per-key request counter,
+independent API-key buckets and 60-second window reset. I executed the exact
+UPSERT SQL pattern against an in-memory SQLite database and verified five
+assertions successfully. This validates the SQL semantics only; D1 concurrency
+and the Worker request integration suite still require a real runtime run.
