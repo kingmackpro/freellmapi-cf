@@ -721,7 +721,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
       }
       const errorBody = await parseUpstreamErrorBody(upstream);
       const delay = providerCooldownMs(upstream.status, upstream.headers.get("retry-after"), errorBody);
-      await setProviderCooldown(env, provider.id, upstream.status, delay, typeof errorBody === "string" ? errorBody : JSON.stringify(errorBody));
+      await setProviderCooldown(env, provider.id, upstream.status, delay, "HTTP " + upstream.status);
       const detail = String(typeof errorBody === "string" ? errorBody : JSON.stringify(errorBody)).slice(0, 500);
       failures.push(provider.name + ": HTTP " + upstream.status + " " + detail);
     } catch (cause) {
