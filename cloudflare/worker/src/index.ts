@@ -237,9 +237,13 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
   if (url.pathname === "/admin/api-keys" && request.method === "POST") {
     const key = `freellmapi-${[...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
     const hash = await sha256(key);
-    const label = typeof (await request.clone().json().catch(() => ({}))).label === "string"
-      ? String((await request.json().catch(() => ({}))).label).slice(0, 100)
-      : "API key";
+    let label = "API key";
+    try {
+      const input = await request.json() as { label?: unknown };
+      if (typeof input.label === "string" && input.label.trim()) label = input.label.trim().slice(0, 100);
+    } catch {
+      return error("Request body must be valid JSON");
+    }
     await env.DB.prepare("INSERT INTO client_keys (key_hash, label, enabled) VALUES (?, ?, 1)")
       .bind(hash, label).run();
     return json({ success: true, key, warning: "Copy this key now. It cannot be retrieved later." }, 201);
