@@ -654,6 +654,13 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
   }
 
   const providerMatch = url.pathname.match(/^\/admin\/providers\/(\d+)$/);
+  if (providerMatch && request.method === "GET") {
+    const provider = await env.DB.prepare(`
+      SELECT id, name, base_url, model, model_alias, enabled, priority, created_at
+      FROM providers WHERE id = ?
+    `).bind(Number(providerMatch[1])).first();
+    return provider ? json(provider) : error("Provider not found", 404, "provider_not_found");
+  }
   if (providerMatch && request.method === "DELETE") {
     await env.DB.prepare("DELETE FROM providers WHERE id = ?").bind(Number(providerMatch[1])).run();
     return json({ success: true });
@@ -674,7 +681,29 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
       updates.push("priority = ?");
       values.push(input.priority);
     }
-    if (!updates.length) return error("Provide enabled and/or priority to update");
+    for (const field of ["name", "model", "model_alias"] as const) {
+      const value = input[field];
+      if (value !== undefined) {
+        if (typeof value !== "string" || !value.trim()) return error(field + " must be a non-empty string");
+        updates.push(field + " = ?");
+        values.push(value.trim());
+      }
+    }
+    if (input.base_url !== undefined) {
+      if (typeof input.base_url !== "string") return error("base_url must be a string");
+      try {
+        updates.push("base_url = ?");
+        values.push(normalizeBaseUrl(input.base_url));
+      } catch (cause) {
+        return error(cause instanceof Error ? cause.message : "Invalid provider URL");
+      }
+    }
+    if (input.api_key !== undefined) {
+      if (typeof input.api_key !== "string" || !input.api_key.trim()) return error("api_key must be a non-empty string");
+      updates.push("api_key_enc = ?");
+      values.push(await encryptSecret(env, input.api_key));
+    }
+    if (!updates.length) return error("Provide at least one provider field to update");
     values.push(Number(providerMatch[1]));
     await env.DB.prepare("UPDATE providers SET " + updates.join(", ") + " WHERE id = ?").bind(...values).run();
     return json({ success: true });
