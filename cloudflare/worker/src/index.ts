@@ -744,6 +744,68 @@ async function createEmbeddings(request: Request, env: Env): Promise<Response> {
   return json({ error: { message: "All configured embedding providers failed", type: "upstream_error", details: failures } }, 502);
 }
 
+async function createModeration(request: Request, env: Env): Promise<Response> {
+  if (!(await requireClient(request, env))) return error("Invalid or missing API key", 401, "authentication_error");
+  let body: Record<string, unknown>;
+  try { body = await request.json() as Record<string, unknown>; }
+  catch { return error("Request body must be valid JSON"); }
+  if (typeof body.model !== "string" || !body.model.trim()) return error("The model field is required");
+  if (!(typeof body.input === "string" || (Array.isArray(body.input) && body.input.length > 0))) {
+    return error("The input field must be a string or a non-empty array");
+  }
+  if (Array.isArray(body.input) && body.input.some((item) => typeof item !== "string")) {
+    return error("Moderation input arrays must contain strings");
+  }
+  const { results } = await env.DB.prepare(
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority FROM providers WHERE enabled = 1 AND model_alias = ? ORDER BY priority ASC, id ASC",
+  ).bind(body.model).all<ProviderRow & { model_alias: string }>();
+  if (!results.length) return error(`Model '${body.model}' is not configured`, 404, "model_not_found");
+  const failures: string[] = [];
+  let skippedCooldowns = 0;
+  let earliestCooldown: number | null = null;
+  for (const provider of results) {
+    const cooldownUntil = await providerCooldownUntil(env, provider.id);
+    if (cooldownUntil !== null && cooldownUntil > Date.now()) {
+      skippedCooldowns++;
+      earliestCooldown = earliestCooldown === null ? cooldownUntil : Math.min(earliestCooldown, cooldownUntil);
+      continue;
+    }
+    try {
+      const apiKey = await decryptSecret(env, provider.api_key_enc);
+      const upstream = await fetchProviderWithHeaderTimeout(
+        normalizeBaseUrl(provider.base_url) + "/moderations",
+        {
+          method: "POST",
+          headers: { authorization: "Bearer " + apiKey, "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify(buildOpenAICompatibleRequest(body, provider.model)),
+          signal: request.signal,
+        },
+        30_000,
+      );
+      if (upstream.ok) {
+        await clearProviderCooldown(env, provider.id);
+        return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
+      }
+      if (!shouldFallbackToNextProvider(upstream.status)) {
+        return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
+      }
+      const errorBody = await parseUpstreamErrorBody(upstream);
+      const delay = providerCooldownMs(upstream.status, upstream.headers.get("retry-after"), errorBody);
+      await setProviderCooldown(env, provider.id, upstream.status, delay, "HTTP " + upstream.status);
+      failures.push(provider.name + ": HTTP " + upstream.status + " " + String(typeof errorBody === "string" ? errorBody : JSON.stringify(errorBody)).slice(0, 500));
+    } catch (cause) {
+      failures.push(`${provider.name}: ${cause instanceof Error ? cause.message : "request failed"}`);
+    }
+  }
+  if (skippedCooldowns === results.length && earliestCooldown !== null) {
+    return new Response(JSON.stringify({ error: { message: "All configured moderation providers are cooling down", type: "provider_cooldown" } }), {
+      status: 503,
+      headers: { ...JSON_HEADERS, ...CORS_HEADERS, "retry-after": String(Math.max(1, Math.ceil((earliestCooldown - Date.now()) / 1000))), "cache-control": "no-store" },
+    });
+  }
+  return json({ error: { message: "All configured moderation providers failed", type: "upstream_error", details: failures } }, 502);
+}
+
 async function chatCompletions(request: Request, env: Env): Promise<Response> {
   if (!(await requireClient(request, env))) {
     return error("Invalid or missing API key", 401, "authentication_error");
@@ -1101,6 +1163,9 @@ export default {
     }
     if (url.pathname === "/v1/embeddings" && request.method === "POST") {
       return createEmbeddings(request, env);
+    }
+    if (url.pathname === "/v1/moderations" && request.method === "POST") {
+      return createModeration(request, env);
     }
     const geminiRoute = url.pathname.match(/^\/v1beta\/models\/([^:]+):(generateContent|streamGenerateContent)$/);
     if (geminiRoute && request.method === "POST") {
