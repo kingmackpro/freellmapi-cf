@@ -125,6 +125,30 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     return ((await response.json()) as { token: string }).token;
   }
 
+  async function addProvider(
+    adminToken: string,
+    name: string,
+    modelAlias: string,
+    model: string,
+    priority: number,
+  ): Promise<void> {
+    const response = await call('/admin/providers', 'POST', {
+      name,
+      base_url: 'https://api.example.test/v1',
+      model,
+      model_alias: modelAlias,
+      api_key: 'upstream-secret',
+      priority,
+    }, adminToken, env);
+    expect(response.status).toBe(201);
+  }
+
+  async function createClientKey(adminToken: string): Promise<string> {
+    const response = await call('/admin/api-keys', 'POST', { label: 'Worker integration test' }, adminToken, env);
+    expect(response.status).toBe(201);
+    return ((await response.json()) as { key: string }).key;
+  }
+
   it('requires the setup code and disables the legacy public setup bypass', async () => {
     const missingCode = await call('/api/auth/setup', 'POST', {
       email: 'admin@example.test', password: 'correct-horse-battery',
@@ -162,6 +186,82 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
       email: 'new-admin@example.test', password: 'new-correct-horse-battery',
     }, undefined, env);
     expect(newLogin.status).toBe(200);
+  });
+
+  it('deduplicates model aliases and retrieves encoded model IDs', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Fallback Provider', 'public/model', 'vendor/fallback', 20);
+    await addProvider(adminToken, 'Primary Provider', 'public/model', 'vendor/primary', 10);
+    const clientKey = await createClientKey(adminToken);
+
+    const list = await call('/v1/models', 'GET', undefined, clientKey, env);
+    expect(list.status).toBe(200);
+    const catalog = await list.json() as { data: Array<{ id: string; created: number; owned_by: string }> };
+    expect(catalog.data).toHaveLength(1);
+    expect(catalog.data[0]).toMatchObject({ id: 'public/model', created: 0, owned_by: 'Primary Provider' });
+
+    const detail = await call('/v1/models/public%2Fmodel', 'GET', undefined, clientKey, env);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ id: 'public/model', object: 'model', created: 0, owned_by: 'Primary Provider' });
+  });
+
+  it('rewrites the upstream model while preserving request fields and streaming response', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Primary Provider', 'public-model', 'vendor/model-a', 10);
+    const clientKey = await createClientKey(adminToken);
+    const upstreamBody = JSON.stringify({
+      id: 'chatcmpl_fixture',
+      object: 'chat.completion',
+      model: 'vendor/model-a',
+      choices: [{ index: 0, message: { role: 'assistant', content: 'Hello' }, finish_reason: 'stop' }],
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(upstreamBody, { headers: { 'content-type': 'application/json', 'x-request-id': 'req_fixture' } }),
+    );
+    const response = await call('/v1/chat/completions', 'POST', {
+      model: 'public-model',
+      messages: [{ role: 'user', content: 'Hello' }],
+      temperature: 0.25,
+      stream: false,
+    }, clientKey, env);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-freellmapi-provider')).toBe('Primary Provider');
+    expect(response.headers.get('x-request-id')).toBe('req_fixture');
+    const sent = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
+    expect(sent).toMatchObject({
+      model: 'vendor/model-a',
+      messages: [{ role: 'user', content: 'Hello' }],
+      temperature: 0.25,
+      stream: false,
+    });
+    expect(await response.text()).toBe(upstreamBody);
+  });
+
+  it('falls back after transient provider errors but returns client errors immediately', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'First Provider', 'shared-model', 'vendor/first', 10);
+    await addProvider(adminToken, 'Second Provider', 'shared-model', 'vendor/second', 20);
+    const clientKey = await createClientKey(adminToken);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('temporarily overloaded', { status: 503 }))
+      .mockResolvedValueOnce(new Response('{"choices":[]}', { headers: { 'content-type': 'application/json' } }));
+    const response = await call('/v1/chat/completions', 'POST', {
+      model: 'shared-model', messages: [{ role: 'user', content: 'test' }],
+    }, clientKey, env);
+    expect(response.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    fetchSpy.mockReset();
+    fetchSpy.mockResolvedValueOnce(new Response('{"error":{"message":"bad model"}}', {
+      status: 400, headers: { 'content-type': 'application/json' },
+    }));
+    const rejected = await call('/v1/chat/completions', 'POST', {
+      model: 'shared-model', messages: [{ role: 'user', content: 'test' }],
+    }, clientKey, env);
+    expect(rejected.status).toBe(400);
+    expect(await rejected.text()).toBe('{"error":{"message":"bad model"}}');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
   it('throttles repeated dashboard login attempts with Retry-After', async () => {
