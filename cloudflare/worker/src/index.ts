@@ -660,6 +660,8 @@ async function ollamaRequest(request: Request, env: Env, generate = false): Prom
 
 async function ollamaTags(request: Request, env: Env): Promise<Response> {
   if (!(await requireClient(request, env))) return json({ error: "Invalid or missing API key" }, 401);
+  const rateLimited = await consumeClientApiRequest(bearer(request), env);
+  if (rateLimited) return rateLimited;
   const { results } = await env.DB.prepare(
     "SELECT model_alias FROM providers WHERE enabled = 1 GROUP BY model_alias ORDER BY MIN(priority), MIN(id)",
   ).all<{ model_alias: string }>();
@@ -781,6 +783,8 @@ async function createEmbeddings(request: Request, env: Env): Promise<Response> {
   if (!(await requireClient(request, env))) {
     return error("Invalid or missing API key", 401, "authentication_error");
   }
+  const rateLimited = await consumeClientApiRequest(bearer(request), env);
+  if (rateLimited) return rateLimited;
   let body: Record<string, unknown>;
   try { body = await request.json() as Record<string, unknown>; }
   catch { return error("Request body must be valid JSON"); }
@@ -850,6 +854,8 @@ async function createEmbeddings(request: Request, env: Env): Promise<Response> {
 
 async function createModeration(request: Request, env: Env): Promise<Response> {
   if (!(await requireClient(request, env))) return error("Invalid or missing API key", 401, "authentication_error");
+  const rateLimited = await consumeClientApiRequest(bearer(request), env);
+  if (rateLimited) return rateLimited;
   let body: Record<string, unknown>;
   try { body = await request.json() as Record<string, unknown>; }
   catch { return error("Request body must be valid JSON"); }
@@ -914,6 +920,8 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
   if (!(await requireClient(request, env))) {
     return error("Invalid or missing API key", 401, "authentication_error");
   }
+  const rateLimited = await consumeClientApiRequest(bearer(request), env);
+  if (rateLimited) return rateLimited;
 
   let body: Record<string, unknown>;
   try {
@@ -1247,11 +1255,15 @@ export default {
     }
     if (url.pathname === "/v1/models" && request.method === "GET") {
       if (!(await requireClient(request, env))) return error("Invalid or missing API key", 401, "authentication_error");
+      const rateLimited = await consumeClientApiRequest(bearer(request), env);
+      if (rateLimited) return rateLimited;
       return listModels(env);
     }
     const modelRoute = url.pathname.match(/^\/v1\/models\/([^/]+)$/);
     if (modelRoute && request.method === "GET") {
       if (!(await requireClient(request, env))) return error("Invalid or missing API key", 401, "authentication_error");
+      const rateLimited = await consumeClientApiRequest(bearer(request), env);
+      if (rateLimited) return rateLimited;
       let modelId: string;
       try { modelId = decodeURIComponent(modelRoute[1]); } catch { return error("Invalid model identifier"); }
       return getModel(env, modelId);
