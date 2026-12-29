@@ -349,10 +349,30 @@ function normalizeBaseUrl(value: string): string {
 }
 
 async function listModels(env: Env): Promise<Response> {
-  const { results } = await env.DB.prepare(
-    "SELECT model_alias AS id, 'model' AS object, name AS owned_by FROM providers WHERE enabled = 1 ORDER BY priority ASC, id ASC",
-  ).all();
+  // Multiple providers may serve the same public alias. The API catalog must
+  // expose one model row, owned by the highest-priority enabled provider.
+  const { results } = await env.DB.prepare(`
+    SELECT p.model_alias AS id, 'model' AS object, p.name AS owned_by
+    FROM providers p
+    WHERE p.enabled = 1
+      AND p.id = (
+        SELECT p2.id FROM providers p2
+        WHERE p2.enabled = 1 AND p2.model_alias = p.model_alias
+        ORDER BY p2.priority ASC, p2.id ASC LIMIT 1
+      )
+    ORDER BY p.priority ASC, p.id ASC
+  `).all();
   return json({ object: "list", data: results });
+}
+
+async function getModel(env: Env, modelId: string): Promise<Response> {
+  const model = await env.DB.prepare(`
+    SELECT p.model_alias AS id, 'model' AS object, p.name AS owned_by
+    FROM providers p
+    WHERE p.enabled = 1 AND p.model_alias = ?
+    ORDER BY p.priority ASC, p.id ASC LIMIT 1
+  `).bind(modelId).first<{ id: string; object: string; owned_by: string }>();
+  return model ? json(model) : error(`Model '${modelId}' not found`, 404, "model_not_found");
 }
 
 async function chatCompletions(request: Request, env: Env): Promise<Response> {
@@ -534,6 +554,13 @@ export default {
     if (url.pathname === "/v1/models" && request.method === "GET") {
       if (!(await requireClient(request, env))) return error("Invalid or missing API key", 401, "authentication_error");
       return listModels(env);
+    }
+    const modelRoute = url.pathname.match(/^\/v1\/models\/([^/]+)$/);
+    if (modelRoute && request.method === "GET") {
+      if (!(await requireClient(request, env))) return error("Invalid or missing API key", 401, "authentication_error");
+      let modelId: string;
+      try { modelId = decodeURIComponent(modelRoute[1]); } catch { return error("Invalid model identifier"); }
+      return getModel(env, modelId);
     }
     if (url.pathname === "/v1/chat/completions" && request.method === "POST") {
       return chatCompletions(request, env);
