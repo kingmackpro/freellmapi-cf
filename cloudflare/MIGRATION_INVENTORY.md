@@ -12,7 +12,7 @@ The current original repository directory contains **33 migration modules**, not
 - **1 legacy baseline**: `20260101_000000_legacy_baseline.ts`
 - **32 incremental migrations**: listed below and registered in `DEFAULT_MIGRATIONS`.
 
-The earlier 68-file figure in the Cloudflare port notes was incorrect. The count must not be used as the migration target. The authoritative order is the `DEFAULT_MIGRATIONS` array, not an assumed alphabetical order. In particular, `20260820_000001_playground_conversations.ts` is registered before `20260819_000001_custom_model_tombstones.ts`; preserve the actual registry order when reproducing migration history.
+The earlier 68-file figure in the Cloudflare port notes was incorrect. The count must not be used as the migration target. The authoritative order is the `DEFAULT_MIGRATIONS` array, not an assumed alphabetical order. The registry places `20260819_000001_custom_model_tombstones.ts` before `20260820_000001_playground_conversations.ts`; preserve the actual `DEFAULT_MIGRATIONS` order rather than relying on directory listing order.
 
 ## Baseline schema
 
