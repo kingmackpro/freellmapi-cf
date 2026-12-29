@@ -141,3 +141,25 @@ A Vitest source test suite was added at `server/src/__tests__/cloudflare/provide
 ### Storage architecture prototype (local only)
 
 An isolated D1-vs-SQLite-Durable-Objects comparison harness is available under `prototypes/storage/`. It has its own Wrangler config (`wrangler.storage-prototype.toml`), D1 migration directory, and package scripts. It is not imported by the production Worker and must not be deployed. See [`prototypes/storage/README.md`](./prototypes/storage/README.md) for local commands and the correctness checklist.
+
+
+### OpenAI-compatible wire contract
+
+The Worker chat-completions route uses `src/openai-compatible.ts` for a narrow,
+tested wire boundary. It rewrites only the configured upstream model identifier
+and preserves the caller's other OpenAI-compatible fields, including multimodal
+content parts, tool definitions/history, JSON response formats, sampling
+extensions and streaming options. Successful streams remain streamed; the
+response wrapper copies a conservative allowlist of useful provider headers
+(request IDs, rate-limit metadata, retry hints and content type) while excluding
+cookies and hop-by-hop headers.
+
+Provider fallback is explicit: HTTP 408, 425, 429 and 5xx responses move to the
+next configured provider. Client errors such as 400, 401, 403, 404 and 422 are
+returned immediately with the complete upstream error body rather than a
+truncated diagnostic. This is a generic OpenAI-compatible foundation, not yet
+the original 124-adapter registry or full routing/quota implementation.
+
+Source-level golden fixtures cover text, vision, tool calls, JSON mode, sampling,
+stream options, streamed response preservation, safe response headers and
+fallback status classification. They have not been executed in this environment.
