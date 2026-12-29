@@ -73,7 +73,7 @@
 **Outcome:** The original React dashboard and backend HTTP routes run through a Worker entry point, with no deployment yet.
 
 ### Small checklist 2.1 — Runtime compatibility spike
-- [~] Add a dedicated Worker entry point and probe the supported Express HTTP bridge — an isolated Express 5 probe uses `cloudflare:node` `httpServerHandler`; runtime bundling and HTTP smoke tests are not yet run. GitHub Actions validation is intentionally deferred until implementation is substantially complete.
+- [~] Add a dedicated Worker entry point and probe the supported Express HTTP bridge — an isolated Express 5 probe uses `cloudflare:node` `httpServerHandler`; runtime bundling and HTTP smoke tests are not yet run. A dedicated GitHub Actions validation workflow now runs dependency-free SQL checks before the Worker typecheck and protocol regression suite.
 - [x] Classify original Express middleware into reusable policy, Worker-native replacement and runtime-test-required groups in `cloudflare/MIDDLEWARE_RUNTIME_AUDIT.md`.
 - [x] Add source-level Worker fixtures for streaming request/response behavior, cancellation and error propagation; actual runtime validation remains pending.
 - [x] Confirm synchronous DB initialization and process bootstrap remain outside the isolated Express bridge and production Worker entrypoint.
@@ -517,7 +517,7 @@ No inventory task is currently marked blocked. A task is marked `[!]` only after
 
 **Next task:** restore/install the exact lockfile dependencies, then run `npm run test:cloudflare-worker -w server` and `npm --prefix cloudflare/worker run typecheck`; fix every compile/test failure before claiming runtime validation. In parallel, review the scanner findings and then port the original shared provider base and dedicated native provider adapters. Continue dashboard API reconciliation and resolve the D1-versus-Durable-Objects decision using runtime evidence.
 
-**GitHub Actions:** a dedicated Worker validation workflow is present on `cloudflare/worker-validation`. PR validation run `52581757107` was queued at the last check; no successful CI result is claimed. No production deployment or database migration has been attempted.
+**GitHub Actions:** a dedicated Worker validation workflow is present on `cloudflare/worker-validation`. PR validation run `52581757107` was cancelled before its job executed; the updated workflow has not yet produced a successful run. No production deployment or database migration has been attempted.
 
 ## Progress snapshot (2026-12-29)
 
