@@ -205,6 +205,31 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(await detail.json()).toMatchObject({ id: 'public/model', object: 'model', created: 0, owned_by: 'Primary Provider' });
   });
 
+  it('lists API keys without hashes and supports disable, re-enable and revoke', async () => {
+    const adminToken = await setup();
+    const clientKey = await createClientKey(adminToken);
+    const listed = await call('/admin/api-keys', 'GET', undefined, adminToken, env);
+    const rows = await listed.json() as { data: Array<Record<string, unknown>> };
+    expect(listed.status).toBe(200);
+    expect(rows.data).toHaveLength(1);
+    expect(rows.data[0]).not.toHaveProperty('key_hash');
+    const keyId = Number(rows.data[0].id);
+
+    const disabled = await call('/admin/api-keys/' + keyId, 'PATCH', { enabled: false }, adminToken, env);
+    expect(disabled.status).toBe(200);
+    const rejected = await call('/v1/models', 'GET', undefined, clientKey, env);
+    expect(rejected.status).toBe(401);
+
+    await call('/admin/api-keys/' + keyId, 'PATCH', { enabled: true }, adminToken, env);
+    const reenabled = await call('/v1/models', 'GET', undefined, clientKey, env);
+    expect(reenabled.status).toBe(200);
+
+    const revoked = await call('/admin/api-keys/' + keyId, 'DELETE', undefined, adminToken, env);
+    expect(revoked.status).toBe(200);
+    const afterRevoke = await call('/v1/models', 'GET', undefined, clientKey, env);
+    expect(afterRevoke.status).toBe(401);
+  });
+
   it('rewrites the upstream model while preserving request fields and streaming response', async () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'Primary Provider', 'public-model', 'vendor/model-a', 10);
