@@ -293,10 +293,18 @@
 ### Small checklist 6.2 — Additional API families
 - [ ] Embeddings and reranking.
 - [ ] Search and decision APIs.
-- [ ] Moderation.
+- [x] Moderation for configured OpenAI-compatible upstreams through `/v1/moderations`.
 - [ ] Image/audio/video generation and transcription.
 - [ ] Compatibility aliases, doubled/missing v1 prefixes and legacy paths.
 
+### Small checklist 6.2a — OpenAI-compatible moderation route
+- [x] Add authenticated `/v1/moderations` endpoint dispatch.
+- [x] Validate moderation input strings and string arrays.
+- [x] Rewrite the public moderation model alias to the configured upstream model.
+- [x] Reuse provider fallback, Retry-After and durable cooldown state.
+- [x] Preserve moderation response bodies and safe provider metadata.
+- [x] Add Worker route integration fixtures for successful moderation and invalid/missing models.
+- [ ] Validate with an official OpenAI SDK and providers that expose moderation.
 ### Small checklist 6.3 — Streaming and protocol quality
 - [ ] Preserve SSE and NDJSON framing.
 - [x] Preserve upstream headers, error bodies and retry semantics for the Worker OpenAI-compatible routes.
@@ -345,6 +353,20 @@
 - [x] Explicitly reject safetySettings and thinkingConfig where equivalent upstream behavior cannot be guaranteed.
 - [x] Add pure Gemini mapping fixtures and Worker route integration coverage for JSON and streaming.
 - [ ] Validate the bridge with official Google GenAI SDKs and Cloudflare Workers runtime.
+### Small checklist 6.1e — Anthropic Messages protocol bridge
+- [x] Add authenticated `POST /v1/messages` route dispatch with `x-api-key` and Bearer support.
+- [x] Require the Anthropic API version header and return Anthropic-shaped authentication/validation errors.
+- [x] Map system prompts and user/assistant messages into chat messages.
+- [x] Map text and base64 image content blocks into OpenAI-compatible content parts.
+- [x] Map Anthropic function tools and tool-choice modes into OpenAI-compatible tool schemas.
+- [x] Map assistant tool-use blocks and user tool-result blocks into chat tool calls/results.
+- [x] Map max_tokens, temperature, top_p, stop sequences and metadata user ID.
+- [x] Convert chat JSON responses into Anthropic message, content, stop-reason and usage fields.
+- [x] Convert text-only chat SSE streams into Anthropic message/content-block/message-delta/message-stop events.
+- [x] Convert upstream errors to Anthropic error envelopes and preserve safe headers.
+- [x] Explicitly reject thinking configuration and streaming tool-use requests that are not yet faithfully supported.
+- [x] Add pure request/response/error/SSE fixtures and Worker route integration tests.
+- [ ] Validate with the official Anthropic SDK and actual Workers runtime.
 ## Main objective 7 — Restore full dashboard/admin feature parity
 
 ### Small checklist 7.1 — Provider and model administration
@@ -436,9 +458,9 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 177/306 checklist items (57.8%).
+- **Completed:** 196/326 checklist items (60.1%).
 - **In progress:** 11.
-- **Not started:** 116.
+- **Not started:** 117.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
