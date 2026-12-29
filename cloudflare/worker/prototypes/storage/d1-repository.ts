@@ -102,6 +102,12 @@ export class D1StoragePrototype {
     return !!row;
   }
 
+  async countRequestLogs(tenantId: string, requestId: string): Promise<number> {
+    const row = await this.db.prepare(
+      "SELECT COUNT(*) AS count FROM prototype_request_logs WHERE tenant_id = ? AND request_id = ?"
+    ).bind(tenantId, requestId).first<{ count: number }>();
+    return row?.count ?? 0;
+  }
   /** Call after the provider stream finishes; never keep a DB transaction open during fetch/streaming. */
   async recordRequestLog(tenantId: string, log: PrototypeRequestLog): Promise<void> {
     await this.db.prepare(`
