@@ -12,10 +12,10 @@ export class TenantStoragePrototype extends DurableObject {
         credential_id TEXT PRIMARY KEY, encrypted_value TEXT NOT NULL, updated_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS models (
-        model_id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, config_json TEXT NOT NULL, updated_at INTEGER NOT NULL
+        model_id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, config_json TEXT NOT NULL CHECK (json_valid(config_json)), updated_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS settings (
-        setting_key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at INTEGER NOT NULL
+        setting_key TEXT PRIMARY KEY, value_json TEXT NOT NULL CHECK (json_valid(value_json)), updated_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS cooldowns (
         key_id TEXT PRIMARY KEY, cooldown_until INTEGER NOT NULL, updated_at INTEGER NOT NULL
@@ -78,6 +78,18 @@ export class TenantStoragePrototype extends DurableObject {
     return row ? JSON.parse(row.value_json) as unknown : null;
   }
 
+  /** Proves transactionSync rolls back the first write when a later constraint fails. */
+  async verifyAtomicRollback(id: string, now: number): Promise<boolean> {
+    try {
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.sql.exec("INSERT INTO provider_credentials (credential_id, encrypted_value, updated_at) VALUES (?, ?, ?)", id, "dummy-ciphertext", now);
+        this.ctx.storage.sql.exec("INSERT INTO models (model_id, provider_id, config_json, updated_at) VALUES (?, ?, ?, ?)", `rollback-${id}`, id, "not-json", now);
+      });
+    } catch {
+      return this.getCredential(id) === null;
+    }
+    return false;
+  }
   /** A single SQL statement makes the cooldown claim atomic within this tenant object. */
   async claimCooldown(keyId: string, now: number, until: number): Promise<boolean> {
     const rows = this.ctx.storage.sql.exec<{ key_id: string }>(`
