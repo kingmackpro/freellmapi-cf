@@ -323,6 +323,61 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(await response.text()).toBe(upstreamBody);
   });
 
+  it('routes OpenAI-compatible embeddings and preserves dimensions/encoding options', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Embedding Provider', 'embed-model', 'vendor/embed-v2', 10);
+    const clientKey = await createClientKey(adminToken);
+    const upstreamBody = JSON.stringify({
+      object: 'list',
+      data: [{ object: 'embedding', index: 0, embedding: [0.1, 0.2, 0.3] }],
+      model: 'vendor/embed-v2',
+      usage: { prompt_tokens: 3, total_tokens: 3 },
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(upstreamBody, { headers: { 'content-type': 'application/json', 'x-request-id': 'embed-req' } }),
+    );
+    const response = await call('/v1/embeddings', 'POST', {
+      model: 'embed-model',
+      input: ['hello world'],
+      dimensions: 3,
+      encoding_format: 'float',
+      user: 'integration-test',
+    }, clientKey, env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-freellmapi-provider')).toBe('Embedding Provider');
+    const sent = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
+    expect(fetchSpy.mock.calls[0][0]).toBe('https://api.example.test/v1/embeddings');
+    expect(sent).toMatchObject({
+      model: 'vendor/embed-v2',
+      input: ['hello world'],
+      dimensions: 3,
+      encoding_format: 'float',
+      user: 'integration-test',
+    });
+    expect(await response.text()).toBe(upstreamBody);
+  });
+
+  it('validates embedding inputs and applies transient provider fallback', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Primary Embedding', 'shared-embed', 'vendor/embed-a', 10);
+    await addProvider(adminToken, 'Backup Embedding', 'shared-embed', 'vendor/embed-b', 20);
+    const clientKey = await createClientKey(adminToken);
+    const invalid = await call('/v1/embeddings', 'POST', { model: 'shared-embed', input: [] }, clientKey, env);
+    expect(invalid.status).toBe(400);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('temporarily unavailable', { status: 503 }))
+      .mockResolvedValueOnce(new Response('{"object":"list","data":[]}', {
+        headers: { 'content-type': 'application/json' },
+      }));
+    const response = await call('/v1/embeddings', 'POST', {
+      model: 'shared-embed', input: 'hello',
+    }, clientKey, env);
+    expect(response.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)).model).toBe('vendor/embed-b');
+  });
+
   it('passes an OpenAI-compatible SSE response through the Worker without buffering', async () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'Streaming Provider', 'stream-model', 'vendor/stream-model', 10);
