@@ -28,42 +28,42 @@ export class TenantStoragePrototype extends DurableObject {
     `);
   }
 
-  putCredential(id: string, encryptedValue: string, updatedAt: number): void {
+  async putCredential(id: string, encryptedValue: string, updatedAt: number): Promise<void> {
     this.ctx.storage.sql.exec(`
       INSERT INTO provider_credentials (credential_id, encrypted_value, updated_at) VALUES (?, ?, ?)
       ON CONFLICT(credential_id) DO UPDATE SET encrypted_value = excluded.encrypted_value, updated_at = excluded.updated_at
     `, id, encryptedValue, updatedAt);
   }
 
-  getCredential(id: string): { id: string; encryptedValue: string; updatedAt: number } | null {
+  async getCredential(id: string): Promise<{ id: string; encryptedValue: string; updatedAt: number } | null> {
     const row = this.ctx.storage.sql.exec<{ credential_id: string; encrypted_value: string; updated_at: number }>(
       "SELECT credential_id, encrypted_value, updated_at FROM provider_credentials WHERE credential_id = ?", id
     ).toArray()[0];
     return row ? { id: row.credential_id, encryptedValue: row.encrypted_value, updatedAt: row.updated_at } : null;
   }
 
-  putModel(id: string, providerId: string, config: unknown, updatedAt: number): void {
+  async putModel(id: string, providerId: string, config: unknown, updatedAt: number): Promise<void> {
     this.ctx.storage.sql.exec(`
       INSERT INTO models (model_id, provider_id, config_json, updated_at) VALUES (?, ?, ?, ?)
       ON CONFLICT(model_id) DO UPDATE SET provider_id = excluded.provider_id, config_json = excluded.config_json, updated_at = excluded.updated_at
     `, id, providerId, JSON.stringify(config), updatedAt);
   }
 
-  getModel(id: string): { id: string; providerId: string; config: unknown; updatedAt: number } | null {
+  async getModel(id: string): Promise<{ id: string; providerId: string; config: unknown; updatedAt: number } | null> {
     const row = this.ctx.storage.sql.exec<{ model_id: string; provider_id: string; config_json: string; updated_at: number }>(
       "SELECT model_id, provider_id, config_json, updated_at FROM models WHERE model_id = ?", id
     ).toArray()[0];
     return row ? { id: row.model_id, providerId: row.provider_id, config: JSON.parse(row.config_json), updatedAt: row.updated_at } : null;
   }
 
-  putSetting(key: string, value: unknown, updatedAt: number): void {
+  async putSetting(key: string, value: unknown, updatedAt: number): Promise<void> {
     this.ctx.storage.sql.exec(`
       INSERT INTO settings (setting_key, value_json, updated_at) VALUES (?, ?, ?)
       ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
     `, key, JSON.stringify(value), updatedAt);
   }
 
-  getSetting<T>(key: string): T | null {
+  async getSetting<T>(key: string): Promise<T | null> {
     const row = this.ctx.storage.sql.exec<{ value_json: string }>(
       "SELECT value_json FROM settings WHERE setting_key = ?", key
     ).toArray()[0];
@@ -71,7 +71,7 @@ export class TenantStoragePrototype extends DurableObject {
   }
 
   /** A single SQL statement makes the cooldown claim atomic within this tenant object. */
-  claimCooldown(keyId: string, now: number, until: number): boolean {
+  async claimCooldown(keyId: string, now: number, until: number): Promise<boolean> {
     const rows = this.ctx.storage.sql.exec<{ key_id: string }>(`
       INSERT INTO cooldowns (key_id, cooldown_until, updated_at) VALUES (?, ?, ?)
       ON CONFLICT(key_id) DO UPDATE SET cooldown_until = excluded.cooldown_until, updated_at = excluded.updated_at
@@ -82,7 +82,7 @@ export class TenantStoragePrototype extends DurableObject {
   }
 
   /** Call after the provider stream completes; the DO is not held across network I/O. */
-  recordRequestLog(log: { requestId: string; modelId: string; providerId: string | null; statusCode: number; durationMs: number; createdAt: number }): void {
+  async recordRequestLog(log: { requestId: string; modelId: string; providerId: string | null; statusCode: number; durationMs: number; createdAt: number }): Promise<void> {
     this.ctx.storage.sql.exec(`
       INSERT INTO request_logs (request_id, model_id, provider_id, status_code, duration_ms, created_at)
       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(request_id) DO NOTHING
