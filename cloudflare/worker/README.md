@@ -364,3 +364,19 @@ context modes are explicitly unsupported; `keep_alive` is accepted as a
 stateless no-op. It is an Ollama-compatible API bridge, not a local Ollama
 runtime or native Ollama upstream adapter. Source fixtures and Worker route
 tests are committed but not executed.
+
+
+### OpenAI Responses API compatibility
+
+The Worker exposes `POST /v1/responses` over configured OpenAI-compatible
+upstreams. It maps string and structured message input, instructions, inline
+images, function-call history, function tools, JSON output formats and common
+generation controls into chat completions. Non-streaming results are returned
+as Responses objects with message/function-call output items and token usage.
+Text-only streaming is translated into Responses lifecycle and
+`response.output_text.delta` SSE events.
+
+Stateful `previous_response_id`, reasoning configuration, truncation/include
+options and streaming function-call deltas are explicitly unsupported rather
+than silently simulated. The bridge does not persist Responses objects. Golden
+fixtures and Worker route tests are committed but have not been executed.
