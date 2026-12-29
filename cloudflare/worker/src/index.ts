@@ -158,6 +158,58 @@ async function issueSession(env: Env, email: string | null = null, status = 200)
   });
 }
 
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 5;
+const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
+
+/**
+ * Atomically consume one login attempt in D1. Only a one-way digest of the
+ * normalized account email is persisted; the raw address is never duplicated
+ * in the rate-limit table. The sixth attempt in a 15-minute window is locked.
+ */
+async function consumeDashboardLoginAttempt(env: Env, email: string): Promise<{ blockedUntil: number | null }> {
+  const now = Date.now();
+  const emailHash = await sha256("dashboard-login:" + email.trim().toLowerCase());
+  const row = await env.DB.prepare(`
+    INSERT INTO dashboard_login_attempts (email_hash, window_started_at, attempts, blocked_until)
+    VALUES (?, ?, 1, NULL)
+    ON CONFLICT(email_hash) DO UPDATE SET
+      attempts = CASE
+        WHEN dashboard_login_attempts.window_started_at <= ? THEN 1
+        ELSE dashboard_login_attempts.attempts + 1
+      END,
+      window_started_at = CASE
+        WHEN dashboard_login_attempts.window_started_at <= ? THEN ?
+        ELSE dashboard_login_attempts.window_started_at
+      END,
+      blocked_until = CASE
+        WHEN dashboard_login_attempts.blocked_until > ? THEN dashboard_login_attempts.blocked_until
+        WHEN (CASE
+          WHEN dashboard_login_attempts.window_started_at <= ? THEN 1
+          ELSE dashboard_login_attempts.attempts + 1
+        END) > ? THEN ?
+        ELSE NULL
+      END
+    RETURNING blocked_until
+  `).bind(
+    emailHash,
+    now,
+    now - LOGIN_WINDOW_MS,
+    now - LOGIN_WINDOW_MS,
+    now,
+    now,
+    now - LOGIN_WINDOW_MS,
+    LOGIN_MAX_ATTEMPTS,
+    now + LOGIN_LOCKOUT_MS,
+  ).first<{ blocked_until: number | null }>();
+  return { blockedUntil: row?.blocked_until && row.blocked_until > now ? row.blocked_until : null };
+}
+
+async function clearDashboardLoginAttempts(env: Env, email: string): Promise<void> {
+  const emailHash = await sha256("dashboard-login:" + email.trim().toLowerCase());
+  await env.DB.prepare("DELETE FROM dashboard_login_attempts WHERE email_hash = ?").bind(emailHash).run();
+}
+
 async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Response | null> {
   if (url.pathname === "/api/auth/status" && request.method === "GET") {
     const admin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
@@ -202,11 +254,21 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     let input: { email?: unknown; password?: unknown };
     try { input = await request.json() as { email?: unknown; password?: unknown }; } catch { return error("Invalid JSON"); }
     const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+    if (!email || typeof input.password !== "string") return error("Invalid email or password", 401, "authentication_error");
+    const attempt = await consumeDashboardLoginAttempt(env, email);
+    if (attempt.blockedUntil !== null) {
+      const retryAfter = Math.max(1, Math.ceil((attempt.blockedUntil - Date.now()) / 1000));
+      return new Response(JSON.stringify({ error: { message: "Too many login attempts. Try again later.", type: "rate_limit_error" } }), {
+        status: 429,
+        headers: { ...JSON_HEADERS, ...CORS_HEADERS, "retry-after": String(retryAfter), "cache-control": "no-store" },
+      });
+    }
     const admin = await env.DB.prepare("SELECT email, password_salt, password_hash FROM dashboard_admins WHERE id = 1")
       .first<{ email: string | null; password_salt: string; password_hash: string }>();
-    if (!admin || !email || email !== (admin.email || "") || typeof input.password !== "string") return error("Invalid email or password", 401, "authentication_error");
+    if (!admin || email !== (admin.email || "")) return error("Invalid email or password", 401, "authentication_error");
     const candidate = await passwordHash(input.password, base64ToBytes(admin.password_salt));
     if (!equalBytes(new TextEncoder().encode(candidate), new TextEncoder().encode(admin.password_hash))) return error("Invalid email or password", 401, "authentication_error");
+    await clearDashboardLoginAttempts(env, email);
     return issueSession(env, email);
   }
   if (url.pathname === "/api/auth/logout" && request.method === "POST") {
