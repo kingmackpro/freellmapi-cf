@@ -153,6 +153,17 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     return ((await response.json()) as { key: string }).key;
   }
 
+  it('advertises the methods required by the dashboard admin API', async () => {
+    const response = await worker.fetch(new Request('https://worker.test/admin/providers', {
+      method: 'OPTIONS',
+      headers: { origin: 'https://dashboard.example.test' },
+    }), env);
+    expect(response.status).toBe(204);
+    expect(response.headers.get('access-control-allow-methods')).toContain('PATCH');
+    expect(response.headers.get('access-control-allow-methods')).toContain('DELETE');
+    expect(response.headers.get('access-control-allow-headers')).toContain('authorization');
+  });
+
   it('requires the setup code and disables the legacy public setup bypass', async () => {
     const missingCode = await call('/api/auth/setup', 'POST', {
       email: 'admin@example.test', password: 'correct-horse-battery',
