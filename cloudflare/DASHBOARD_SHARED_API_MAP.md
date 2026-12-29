@@ -90,7 +90,7 @@ The original route uses filesystem backup archives. Cloudflare needs R2-backed o
 | Feature | Hosted Worker status |
 |---|---|
 | Dashboard login/setup | Supported target; implementation partial |
-| Password reset/change/email | Required; not yet ported |
+| Password reset/change/email | Implemented at Worker source level; D1 runtime and browser validation pending |
 | Provider key CRUD/discovery/health | Required; not yet ported |
 | Provider proxy settings | Requires redesign; Node ProxyAgent/SOCKS semantics are not directly portable |
 | Compression settings/stats/preview | Required; core compression may be reusable if runtime-neutral |
