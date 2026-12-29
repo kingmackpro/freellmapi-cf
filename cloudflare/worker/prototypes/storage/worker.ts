@@ -69,14 +69,14 @@ export default {
       ));
       return json({ backend: "do", operation, attempts: count, winners: claims.filter(Boolean).length, durationMs: performance.now() - started });
     }
-    store.putCredential(credentialId, "prototype-ciphertext-only", now);
-    store.putModel(modelId, credentialId, { enabled: true, supportsStreaming: true }, now);
-    store.putSetting("prototype.mode", { value: "comparison" }, now);
-    const claimed = store.claimCooldown(credentialId, now, now + 30_000);
-    store.recordRequestLog({ requestId, modelId, providerId: credentialId, statusCode: 200, durationMs: Math.round(performance.now() - started), createdAt: Date.now() });
-    const credential = store.getCredential(credentialId);
-    const model = store.getModel(modelId);
-    const setting = store.getSetting("prototype.mode");
+    await store.putCredential(credentialId, "prototype-ciphertext-only", now);
+    await store.putModel(modelId, credentialId, { enabled: true, supportsStreaming: true }, now);
+    await store.putSetting("prototype.mode", { value: "comparison" }, now);
+    const claimed = await store.claimCooldown(credentialId, now, now + 30_000);
+    await store.recordRequestLog({ requestId, modelId, providerId: credentialId, statusCode: 200, durationMs: Math.round(performance.now() - started), createdAt: Date.now() });
+    const [credential, model, setting] = await Promise.all([
+      store.getCredential(credentialId), store.getModel(modelId), store.getSetting("prototype.mode")
+    ]);
     return json({ backend: "do", operation, roundtrip: !!credential && !!model && !!setting, cooldownClaimed: claimed, durationMs: performance.now() - started });
   },
 } satisfies ExportedHandler<Env>;
