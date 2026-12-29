@@ -316,3 +316,22 @@ results distinguish healthy, unhealthy, degraded and unreachable states and
 include latency/status/model count; credentials and raw authorization headers
 are never returned. These are generic catalog probes, not yet the original
 provider-specific health policy, quota probes or scheduled health polling.
+
+
+### Anthropic Messages compatibility
+
+The Worker exposes `POST /v1/messages` for configured OpenAI-compatible
+upstreams. It authenticates with `x-api-key` (or Bearer) and requires the
+`anthropic-version` header. The bridge maps system prompts, user/assistant
+messages, text and base64 image blocks, function tools, tool-use calls/results,
+tool choice and generation settings into chat-completion requests. Non-streaming
+responses are converted to Anthropic message/content/usage/stop-reason fields;
+text-only streams are converted to the message-start, content-block, message-
+delta and message-stop SSE lifecycle. Provider errors are converted to
+Anthropic error envelopes.
+
+Streaming requests that declare tools are rejected explicitly until partial
+tool-input JSON streaming can be represented faithfully. Anthropic thinking
+configuration and some provider-specific metadata are not fully supported.
+This is a protocol bridge, not the original native Anthropic upstream adapter.
+Golden fixtures and Worker route tests are committed but not executed.
