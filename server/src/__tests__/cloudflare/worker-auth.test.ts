@@ -679,6 +679,33 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).model).toBe('vendor/embed-b');
   });
 
+  it('supports versionless and doubled-v1 compatibility paths without intercepting dashboard routes', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Alias Provider', 'alias-model', 'vendor/alias-model', 10);
+    const clientKey = await createClientKey(adminToken);
+    const success = JSON.stringify({
+      id: 'chatcmpl_alias',
+      object: 'chat.completion',
+      model: 'vendor/alias-model',
+      choices: [{ message: { role: 'assistant', content: 'alias works' }, finish_reason: 'stop' }],
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(success, { headers: { 'content-type': 'application/json' } }),
+    );
+    const versionless = await call('/chat/completions', 'POST', {
+      model: 'alias-model', messages: [{ role: 'user', content: 'hello' }],
+    }, clientKey, env);
+    expect(versionless.status).toBe(200);
+    fetchSpy.mockReset();
+    fetchSpy.mockResolvedValue(new Response(success, { headers: { 'content-type': 'application/json' } }));
+    const doubled = await call('/v1/v1/chat/completions', 'POST', {
+      model: 'alias-model', messages: [{ role: 'user', content: 'hello' }],
+    }, clientKey, env);
+    expect(doubled.status).toBe(200);
+    const dashboard = await worker.fetch(new Request('https://worker.test/models'), env);
+    expect(await dashboard.text()).toBe('asset');
+  });
+
   it('serves OpenAI Responses JSON through the configured chat provider', async () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'Responses Provider', 'responses-alias', 'vendor/responses-model', 10);
