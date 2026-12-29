@@ -110,3 +110,15 @@ curl https://YOUR-WORKER.workers.dev/v1/chat/completions \
 - The first-run setup endpoint is first-claim-wins. Use Cloudflare Access to restrict access before initializing a publicly reachable Worker.
 - If the encryption key is generated into D1, keep the D1 database protected and export a secure backup. Prefer a Worker secret for production and retain a backup of that secret.
 - Never commit provider credentials, admin passwords, API keys or encryption secrets.
+
+### First-time dashboard setup
+
+Public first-run account creation is protected by the `SETUP_CODE` Worker secret. Set it before allowing setup:
+
+```sh
+npx wrangler secret put SETUP_CODE
+```
+
+The setup request must include this code as `setupCode` alongside the administrator email and password. If the secret is absent, remote setup returns `503 setup_unavailable`; an incorrect or missing code returns `403 setup_code_required`. Do not put the code in `wrangler.toml`, source control, or client-side assets.
+
+Dashboard authentication is still a partial port: password changes, reset flows, durable lockouts, OIDC, desktop sessions and full lifecycle parity remain unimplemented.
