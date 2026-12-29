@@ -69,13 +69,13 @@ Run the client build from the repository root first, then run these commands fro
 4. Copy the returned database ID into `wrangler.toml` (replace `REPLACE_WITH_D1_DATABASE_ID`).
 5. Apply migrations locally: `npm run db:migrate:local`
 6. Apply migrations remotely: `npm run db:migrate:remote`
-6. (Recommended for production) Generate a 32-byte encryption key and base64-encode it:
+7. (Recommended for production) Generate a 32-byte encryption key and base64-encode it:
    `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
-7. Set a one-time setup code as a Worker secret: `npx wrangler secret put SETUP_CODE`. Remote first-run setup stays disabled until this secret exists.
-8. (Recommended) Set the key as a Worker secret: `npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY`. If omitted, first-run setup generates a key and stores it in D1. This is convenient for initial testing, but a separately managed Worker secret provides better separation from the encrypted provider records.
-9. Start locally: `npm run dev`
-10. Deploy: `npm run deploy`
-11. Visit `/admin` on the Worker URL and complete first-run setup with the setup code. For a public production endpoint, protect the Worker with Cloudflare Access before the initial setup.
+8. Set a one-time setup code as a Worker secret: `npx wrangler secret put SETUP_CODE`. Remote first-run setup stays disabled until this secret exists.
+9. (Recommended) Set the key as a Worker secret: `npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY`. If omitted, first-run setup generates a key and stores it in D1. This is convenient for initial testing, but a separately managed Worker secret provides better separation from the encrypted provider records.
+10. Start locally: `npm run dev`
+11. Deploy: `npm run deploy`
+12. Visit `/admin` on the Worker URL and complete first-run setup with the setup code. For a public production endpoint, protect the Worker with Cloudflare Access before the initial setup.
 
 No pre-existing admin token is required. The dashboard admin password is created during first-run setup. An optional `ADMIN_TOKEN` Worker secret remains supported for direct admin API access.
 
@@ -83,7 +83,7 @@ No pre-existing admin token is required. The dashboard admin password is created
 
 The dashboard accepts a `.env` file and parses it locally in the browser. It does not upload the raw file. It currently looks for `FREEAPI_CONFIG_JSON` and imports the `customProviders` entries that the generic Worker can serve.
 
-**Important migration limitation:** in a standard FreeLLMAPI install, provider credentials are generally stored in `server/data/freeapi.db`, encrypted using `ENCRYPTION_KEY`. They are not normally stored in `.env`. The `.env` file usually contains runtime settings. Native provider entries from the `keys` array are not imported by this generic Worker yet because the original provider-specific adapters have not been ported. To migrate all your existing provider keys and settings, a secure SQLite database/config migration is still needed.
+**Important migration limitation:** in a standard FreeLLMAPI install, provider credentials are generally stored in `server/data/freeapi.db`, encrypted using `ENCRYPTION_KEY`. They are not normally stored in `.env`. The `.env` file usually contains runtime settings. Native provider entries from the `keys` array are not imported by this Worker yet. The six listed OpenAI-compatible platforms can be added manually in `/admin`; remaining native provider families require dedicated adapters and migration logic. To migrate all your existing provider keys and settings, a secure SQLite database/config migration is still needed.
 
 ## Provider identity and adapter metadata
 
@@ -112,8 +112,8 @@ curl https://YOUR-WORKER.workers.dev/v1/chat/completions \
 
 ## Current MVP limitations
 
-- The only enabled Worker adapter is openai_compatible for custom endpoints. Native FreeLLMAPI platform adapters are not yet ported; the create API rejects attempts to label a generic endpoint as a native adapter.
-- Only chat completions and model listing are implemented; Responses, Anthropic, Gemini, Ollama, media, embeddings, quota polling, usage analytics, per-client rate limits and the full dashboard remain future work.
+- The only enabled Worker adapter type is `openai_compatible`. It supports custom endpoints plus the registered Groq, Cerebras, B.AI, AnyAPI, PowerTokens and Mistral platform IDs. Native Google, Anthropic, Cohere, search, decision, reranking, media and other provider-specific adapters are not yet ported.
+- Implemented inbound routes include OpenAI Chat Completions, Responses, legacy Completions, Embeddings and Moderation, plus Gemini generateContent, Anthropic Messages and Ollama chat/generate. Provider-specific quota polling, media generation/transcription, search/decision/reranking, MCP Streamable HTTP, usage analytics and full original-dashboard API parity remain incomplete.
 - Fallback tries configured providers in priority order after network errors, HTTP 429, and upstream 5xx responses. Non-retryable upstream 4xx responses are returned directly.
 - The first-run setup endpoint is first-claim-wins. Use Cloudflare Access to restrict access before initializing a publicly reachable Worker.
 - If the encryption key is generated into D1, keep the D1 database protected and export a secure backup. Prefer a Worker secret for production and retain a backup of that secret.
