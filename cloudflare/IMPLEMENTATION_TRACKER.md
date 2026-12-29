@@ -125,8 +125,8 @@
 - [x] Add Worker handler tests for dashboard login throttling and `Retry-After` behavior.
 - [x] Add Worker handler tests for email/password changes, reauthentication lockout and session invalidation.
 - [x] Add Worker handler tests for one-time password reset, code consumption and re-login.
-- [x] Add Worker handler tests for model list/detail, duplicate aliases and priority selection.
-- [x] Add Worker handler tests for upstream model rewriting, response metadata, transient fallback and immediate client errors.
+- [x] Add Worker handler tests for model list/detail, duplicate aliases, priority selection and not-found/auth behavior.
+- [x] Add Worker handler tests for upstream model rewriting, response metadata, SSE streaming, transient fallback and immediate client errors.
 - [x] Add a focused `test:cloudflare-worker` package script.
 - [ ] Execute the Worker integration suite and run the same flows in Wrangler/D1.
 ## Main objective 3 — Decide and implement persistent storage
@@ -235,6 +235,11 @@
 - [x] Update provider priority with validated integer input.
 - [x] Apply the updated priority consistently to model catalog ownership and provider fallback ordering.
 - [x] Add Worker integration coverage for API-key list/revoke/enable and provider reprioritization.
+- [x] Update client API-key labels without exposing or reissuing the underlying secret.
+- [x] Delete provider records through authenticated admin operations.
+- [x] Reject unsafe/local provider URLs at the admin save boundary.
+- [x] Validate provider priority updates as safe integers and reject fractional values.
+- [x] Test provider enable/disable/delete and client-key relabeling in the Worker handler harness.
 - [ ] Port the original dashboard's full key management, health, quota, proxy and import/export contracts.
 ## Main objective 6 — Port public APIs and streaming protocols
 
@@ -268,6 +273,16 @@
 - [ ] Test client cancellation and upstream abort.
 - [ ] Test large vision/tool-call payloads without unbounded buffering.
 
+### Small checklist 6.1b — Worker MVP OpenAI chat route contract
+- [x] Authenticate model-list and model-retrieval requests with client API keys.
+- [x] Return a standard model object including `id`, `object`, `created` and `owned_by`.
+- [x] Return a structured 404 `model_not_found` error for unknown model IDs.
+- [x] Preserve OpenAI-compatible request fields while replacing the public alias with the configured upstream model.
+- [x] Pass through SSE response bodies and provider request metadata without buffering.
+- [x] Try the next provider after transient 408/425/429/5xx responses.
+- [x] Return non-retryable client-error envelopes intact without trying another provider.
+- [x] Add Worker handler coverage for model auth/list/detail, streaming, fallback and error behavior.
+- [ ] Validate with an official OpenAI SDK client and Cloudflare D1/Workers runtime.
 ## Main objective 7 — Restore full dashboard/admin feature parity
 
 ### Small checklist 7.1 — Provider and model administration
@@ -359,9 +374,9 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 107/234 checklist items (45.7%).
+- **Completed:** 120/248 checklist items (48.4%).
 - **In progress:** 11.
-- **Not started:** 114.
+- **Not started:** 115.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
