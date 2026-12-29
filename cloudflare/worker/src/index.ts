@@ -1,5 +1,6 @@
 import { fetchProviderWithHeaderTimeout, normalizeHostedProviderBaseUrl } from "./provider-transport.js";
 import { buildOpenAICompatibleRequest, createOpenAICompatibleResponse, shouldFallbackToNextProvider } from "./openai-compatible.js";
+import { providerCooldownMs } from "./provider-cooldown.js";
 
 export interface Env {
   DB: D1Database;
@@ -524,6 +525,46 @@ async function getModel(env: Env, modelId: string): Promise<Response> {
  * The Worker preserves provider response bodies/headers and rewrites only the
  * public model alias. Native embedding protocols are handled separately.
  */
+type ProviderCooldownRow = { cooldown_until: number | null };
+
+async function providerCooldownUntil(env: Env, providerId: number): Promise<number | null> {
+  const row = await env.DB.prepare(
+    "SELECT cooldown_until FROM provider_cooldowns WHERE provider_id = ?",
+  ).bind(providerId).first<ProviderCooldownRow>();
+  return row?.cooldown_until ?? null;
+}
+
+async function setProviderCooldown(
+  env: Env,
+  providerId: number,
+  status: number,
+  retryAfterMs: number,
+  reason: string,
+): Promise<void> {
+  if (retryAfterMs <= 0) return;
+  const now = Date.now();
+  const until = now + retryAfterMs;
+  await env.DB.prepare(`
+    INSERT INTO provider_cooldowns (provider_id, cooldown_until, status_code, retry_after_ms, reason, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(provider_id) DO UPDATE SET
+      cooldown_until = MAX(provider_cooldowns.cooldown_until, excluded.cooldown_until),
+      status_code = excluded.status_code,
+      retry_after_ms = excluded.retry_after_ms,
+      reason = excluded.reason,
+      updated_at = excluded.updated_at
+  `).bind(providerId, until, status, retryAfterMs, reason.slice(0, 300), now).run();
+}
+
+async function clearProviderCooldown(env: Env, providerId: number): Promise<void> {
+  await env.DB.prepare("DELETE FROM provider_cooldowns WHERE provider_id = ?").bind(providerId).run();
+}
+
+async function parseUpstreamErrorBody(response: Response): Promise<unknown> {
+  const text = await response.text();
+  try { return JSON.parse(text); } catch { return text.slice(0, 500); }
+}
+
 async function createEmbeddings(request: Request, env: Env): Promise<Response> {
   if (!(await requireClient(request, env))) {
     return error("Invalid or missing API key", 401, "authentication_error");
