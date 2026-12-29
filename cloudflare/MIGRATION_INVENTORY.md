@@ -90,7 +90,7 @@ The initial audit identified 12 post-baseline tables. The later registered migra
 
 - [ ] Extract every baseline table's full columns, constraints, foreign keys and defaults into a machine-readable schema manifest.
 - [ ] Inventory every baseline seed/update statement and decide whether it becomes D1 seed SQL, a catalog import, or a versioned data transform.
-- [ ] Compare original SQLite schema after all 33 migrations with the proposed Cloudflare schema using a sanitized fixture.
+- [ ] Compare original SQLite schema after all 67 registered migrations with the proposed Cloudflare schema using a sanitized fixture.
 - [ ] Build a migration/import harness that can resume safely and verify row counts, key relationships and sensitive-field encryption.
 - [ ] Test downgrade/rollback behavior for the migrations that intentionally refuse or avoid destructive rollback.
 
@@ -99,7 +99,7 @@ The initial audit identified 12 post-baseline tables. The later registered migra
 - `server/src/db/migrate/defaults.ts` — authoritative ordered migration registry.
 - `server/src/db/migrate/runner.ts` — migration tracking, synchronous transaction wrapper, and async dynamic loader.
 - `server/src/db/types.ts` — synchronous database abstraction contract.
-- All 32 incremental migration modules.
+- All 66 registered incremental migration modules.
 - `server/src/db/migrations/20260101_000000_legacy_baseline.ts` — baseline table/index inventory and migration structure.
 
 
