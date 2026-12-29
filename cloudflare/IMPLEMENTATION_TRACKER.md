@@ -65,14 +65,17 @@
 **Outcome:** One primary data architecture with full schema parity and safe migration.
 
 ### Small checklist 3.1 — Storage decision prototype
-- [ ] Prototype D1 async repository operations for keys, models and settings.
-- [ ] Prototype Durable Object SQLite for the same operations.
-- [ ] Test concurrent cooldown/idempotency claims.
-- [ ] Test request logging without holding a DB lock during provider streaming.
+- [~] Prototype D1 async repository operations for credential metadata, models, settings, cooldowns and request logs — isolated repository and D1 schema added; local execution pending.
+- [~] Prototype SQLite-backed Durable Object storage for the same contract — per-tenant object with async RPC methods and synchronous SQL added; local execution pending.
+- [~] Add concurrent cooldown-claim and transaction rollback probes — harness implemented for both backends; results not yet verified.
+- [~] Add request-log persistence after provider work — harness records logs after the simulated operation; real provider-stream integration and runtime test remain.
 - [ ] Compare code churn, correctness, latency, throughput and operational complexity.
 - [?] Select D1 or Durable Object SQLite as the primary source of truth.
 - [ ] Document why the rejected option is unsuitable.
 
+**Prototype artifacts:** `cloudflare/worker/prototypes/storage/` contains the isolated D1 schema/repository, SQLite Durable Object class, local comparison Worker, and test instructions. `wrangler.storage-prototype.toml` keeps its D1 and DO bindings separate from production. The prototype is not imported by the production Worker and has not been typechecked or run yet.
+
+**Current decision:** OPEN. No storage engine has been selected. Do not port the production schema or dashboard repositories until the local round-trip, tenant-isolation, rollback and concurrency probes have run on both backends.
 ### Small checklist 3.2 — Schema and repository implementation
 - [ ] Port all required tables, indexes, constraints and relationships.
 - [ ] Convert all 68 migrations or create a validated equivalent migration history.
