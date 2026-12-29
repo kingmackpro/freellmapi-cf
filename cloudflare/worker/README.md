@@ -233,8 +233,8 @@ does not replace Wrangler's actual Workers runtime or D1 integration tests.
 ### MVP admin credential and provider controls
 
 The Worker admin API now supports listing client API keys without exposing their
-hashes, disabling/re-enabling a key, and revoking it. Provider records can be
-enabled/disabled and reprioritized through PATCH; model catalog ownership and
+hashes, disabling/re-enabling, relabeling and revoking a key. Provider records can be
+enabled/disabled, reprioritized and deleted through authenticated admin operations; model catalog ownership and
 fallback order follow the updated priority. These controls are an MVP admin
 surface, not replacements for the original dashboard's `/api/keys` and
 provider-health workflows.
