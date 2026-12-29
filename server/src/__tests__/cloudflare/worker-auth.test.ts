@@ -308,7 +308,7 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'Streaming Provider', 'stream-model', 'vendor/stream-model', 10);
     const clientKey = await createClientKey(adminToken);
-    const chunks = ['data: {"choices":[{"delta":{"content":"hello"}}]}', '\n\n', 'data: [DONE]\\n\\n'];
+    const chunks = ['data: {"choices":[{"delta":{"content":"hello"}}]}', '\n\n', 'data: [DONE]\n\n'];
     let index = 0;
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
