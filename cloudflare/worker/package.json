@@ -10,7 +10,8 @@
     "db:migrate:local": "wrangler d1 migrations apply freellmapi-cloud --local",
     "db:migrate:remote": "wrangler d1 migrations apply freellmapi-cloud --remote",
     "storage:prototype:dev": "wrangler dev --config wrangler.storage-prototype.toml",
-    "storage:prototype:migrate:local": "wrangler d1 migrations apply freellmapi-storage-prototype --local --config wrangler.storage-prototype.toml"
+    "storage:prototype:migrate:local": "wrangler d1 migrations apply freellmapi-storage-prototype --local --config wrangler.storage-prototype.toml",
+    "storage:prototype:sql-smoke": "python3 prototypes/storage/sqlite-smoke-test.py"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20261229.0",
