@@ -335,3 +335,13 @@ tool-input JSON streaming can be represented faithfully. Anthropic thinking
 configuration and some provider-specific metadata are not fully supported.
 This is a protocol bridge, not the original native Anthropic upstream adapter.
 Golden fixtures and Worker route tests are committed but not executed.
+
+
+### OpenAI-compatible moderation
+
+The Worker now exposes `POST /v1/moderations` for configured upstreams that
+implement the OpenAI moderation endpoint. It validates the input shape,
+rewrites the public model alias, preserves the upstream moderation result and
+safe headers, and shares provider fallback/cooldown state with chat and
+embeddings. The route requires an explicit configured model alias; it does not
+silently assume that every provider offers a moderation model.
