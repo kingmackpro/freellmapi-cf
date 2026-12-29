@@ -24,7 +24,10 @@
 - [ ] Run the scanner in a network-enabled checkout and review false positives/false negatives.
 - [ ] Produce a route → service → repository dependency map.
 - [ ] Produce a provider transport/capability inventory.
-- [ ] Audit all 68 migration files for SQL features, schema changes and data effects.
+- [~] Audit all 33 migration modules for SQL features, schema changes and data effects; first-pass inventory is documented in `cloudflare/MIGRATION_INVENTORY.md`.
+- [x] Confirm the actual migration count and authoritative order: one legacy baseline plus 32 incremental modules from `DEFAULT_MIGRATIONS`.
+- [x] Review all 32 incremental migration modules and document schema changes, backfills, data-only updates, indexes and rollback hazards.
+- [~] Extract the full baseline table columns, constraints, foreign keys, defaults and catalog seed behavior into a schema manifest.
 - [ ] Map every dashboard screen to its API dependencies.
 - [ ] Confirm hosted scope and explicitly classify local-only features.
 
@@ -81,7 +84,7 @@
 **SQL-only smoke check:** Local Python SQLite 3.46.1 confirmed the conditional cooldown UPSERT, JSON-constraint rollback pattern, and idempotent request-log insert. This is SQLite SQL semantics evidence only; D1/DO runtime behavior, Wrangler config, and TypeScript checks remain unverified.
 ### Small checklist 3.2 — Schema and repository implementation
 - [ ] Port all required tables, indexes, constraints and relationships.
-- [ ] Convert all 68 migrations or create a validated equivalent migration history.
+- [ ] Convert all 33 original migration modules (one baseline plus 32 incremental) or create a validated equivalent migration history.
 - [ ] Replace synchronous DB methods with async repositories (if D1 is selected) or a well-defined DO storage boundary (if DO is selected).
 - [ ] Port transactions and multi-step state changes safely.
 - [ ] Add repository tests for all major entities.
@@ -243,8 +246,8 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 ## Current execution pointer
 
 **Current main objective:** Main objective 3 — decide and implement persistent storage.
-**Current small checklist:** 3.1 — D1 vs SQLite Durable Objects prototype. The prototype implementations and reproducible SQL-only smoke tests are in place; the remaining gate is actual Wrangler local runtime/typecheck validation and comparative measurements.
-**Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
+**Current small checklist:** 1.2 — automated and feature-level inventory. The actual 33-module migration inventory is documented; the remaining audit work is full baseline column/constraint/seed extraction, then route/service/repository, provider, dashboard and hosted-scope inventories. The storage decision remains open and is not being forced without D1/DO runtime evidence.
+**Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 33 original migration modules enumerated and the 32 incremental modules first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
-**Next task:** run `npm run storage:prototype:sql-smoke`, then run `npm run storage:prototype:migrate:local`, `npm run typecheck`, and `npm run storage:prototype:dev` in a network-enabled checkout. Record D1 and Durable Object runtime results before choosing a primary database. GitHub Actions remains deferred as requested.
+**Next task:** finish extracting the original baseline schema and seed behavior into a machine-readable manifest. Then continue the route/service/repository and provider inventories. Return to storage runtime validation when a network-enabled local checkout is available; do not choose D1 vs Durable Objects from SQL-only evidence. GitHub Actions remains deferred as requested.
 **No production deployment has been attempted.**
