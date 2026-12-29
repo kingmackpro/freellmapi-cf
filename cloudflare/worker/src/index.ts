@@ -5,6 +5,7 @@ import { buildChatBodyFromLegacyCompletion, createLegacyCompletionResponse } fro
 import { buildChatBodyFromGemini, createGeminiResponse } from "./gemini-compat.js";
 import { buildChatBodyFromAnthropic, createAnthropicResponse } from "./anthropic-compat.js";
 import { buildChatBodyFromOllama, createOllamaResponse } from "./ollama-compat.js";
+import { buildChatBodyFromResponses, createResponsesResponse } from "./responses-compat.js";
 
 export interface Env {
   DB: D1Database;
@@ -570,6 +571,27 @@ async function clearProviderCooldown(env: Env, providerId: number): Promise<void
 async function parseUpstreamErrorBody(response: Response): Promise<unknown> {
   const text = await response.text();
   try { return JSON.parse(text); } catch { return text.slice(0, 500); }
+}
+
+async function responsesRequest(request: Request, env: Env): Promise<Response> {
+  if (!(await requireClient(request, env))) return error("Invalid or missing API key", 401, "authentication_error");
+  let input: unknown;
+  try { input = await request.json(); }
+  catch { return error("Request body must be valid JSON"); }
+  let chatBody: Record<string, unknown>;
+  try { chatBody = buildChatBodyFromResponses(input); }
+  catch (cause) { return error(cause instanceof Error ? cause.message : "Invalid Responses request"); }
+  const headers = new Headers(request.headers);
+  headers.set("content-type", "application/json");
+  const chatRequest = new Request(request.url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(chatBody),
+    signal: request.signal,
+  });
+  const response = await chatCompletions(chatRequest, env);
+  try { return await createResponsesResponse(response); }
+  catch { return error("The upstream returned an invalid Responses response", 502, "upstream_error"); }
 }
 
 async function ollamaRequest(request: Request, env: Env, generate = false): Promise<Response> {
@@ -1195,6 +1217,9 @@ export default {
     }
     if (url.pathname === "/v1/chat/completions" && request.method === "POST") {
       return chatCompletions(request, env);
+    }
+    if (url.pathname === "/v1/responses" && request.method === "POST") {
+      return responsesRequest(request, env);
     }
     if (url.pathname === "/v1/completions" && request.method === "POST") {
       return legacyCompletions(request, env);
