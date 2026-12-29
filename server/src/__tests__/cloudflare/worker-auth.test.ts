@@ -162,6 +162,9 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(response.headers.get('access-control-allow-methods')).toContain('PATCH');
     expect(response.headers.get('access-control-allow-methods')).toContain('DELETE');
     expect(response.headers.get('access-control-allow-headers')).toContain('authorization');
+    expect(response.headers.get('access-control-allow-headers')).toContain('x-api-key');
+    expect(response.headers.get('access-control-allow-headers')).toContain('x-goog-api-key');
+    expect(response.headers.get('access-control-allow-headers')).toContain('anthropic-version');
   });
 
   it('requires the setup code and disables the legacy public setup bypass', async () => {
