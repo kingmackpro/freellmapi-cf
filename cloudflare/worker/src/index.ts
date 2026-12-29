@@ -14,6 +14,7 @@ export interface Env {
   CREDENTIAL_ENCRYPTION_KEY?: string;
   /** One-time code required for public first-run account creation. */
   SETUP_CODE?: string;
+  CLIENT_RPM_LIMIT?: string;
 }
 
 type ProviderRow = {
@@ -109,6 +110,46 @@ async function requireClientToken(token: string, env: Env): Promise<boolean> {
     "SELECT id FROM client_keys WHERE key_hash = ? AND enabled = 1",
   ).bind(hash).first();
   return !!row;
+}
+
+const CLIENT_RATE_WINDOW_MS = 60_000;
+const DEFAULT_CLIENT_RPM_LIMIT = 120;
+
+async function consumeClientApiRequest(token: string, env: Env): Promise<Response | null> {
+  const configured = Number(env.CLIENT_RPM_LIMIT);
+  const limit = Number.isSafeInteger(configured) && configured >= 1 && configured <= 10_000
+    ? configured
+    : DEFAULT_CLIENT_RPM_LIMIT;
+  const now = Date.now();
+  const keyHash = await sha256("client-api-rate:" + token);
+  const row = await env.DB.prepare(`
+    INSERT INTO client_api_rate_limits (key_hash, window_started_at, request_count)
+    VALUES (?, ?, 1)
+    ON CONFLICT(key_hash) DO UPDATE SET
+      request_count = CASE
+        WHEN client_api_rate_limits.window_started_at <= ? THEN 1
+        ELSE client_api_rate_limits.request_count + 1
+      END,
+      window_started_at = CASE
+        WHEN client_api_rate_limits.window_started_at <= ? THEN ?
+        ELSE client_api_rate_limits.window_started_at
+      END
+    RETURNING window_started_at, request_count
+  `).bind(
+    keyHash,
+    now,
+    now - CLIENT_RATE_WINDOW_MS,
+    now - CLIENT_RATE_WINDOW_MS,
+    now,
+  ).first<{ window_started_at: number; request_count: number }>();
+  if (!row || row.request_count <= limit) return null;
+  const retryAfter = Math.max(1, Math.ceil((row.window_started_at + CLIENT_RATE_WINDOW_MS - now) / 1000));
+  return new Response(JSON.stringify({
+    error: { message: "API key request rate limit exceeded", type: "rate_limit_error" },
+  }), {
+    status: 429,
+    headers: { ...JSON_HEADERS, ...CORS_HEADERS, "retry-after": String(retryAfter), "cache-control": "no-store" },
+  });
 }
 
 async function requireClient(request: Request, env: Env): Promise<boolean> {
