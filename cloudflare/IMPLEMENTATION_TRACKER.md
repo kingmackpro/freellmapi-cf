@@ -287,7 +287,7 @@
 - [ ] OpenAI Responses.
 - [ ] Anthropic Messages.
 - [ ] Gemini / v1beta.
-- [ ] Ollama-compatible APIs.
+- [x] Ollama-compatible `/api/tags`, `/api/chat` and `/api/generate` bridge for configured upstreams; unsupported modes are documented.
 - [ ] MCP Streamable HTTP.
 
 ### Small checklist 6.2 — Additional API families
@@ -306,7 +306,7 @@
 - [x] Add Worker route integration fixtures for successful moderation and invalid/missing models.
 - [ ] Validate with an official OpenAI SDK and providers that expose moderation.
 ### Small checklist 6.3 — Streaming and protocol quality
-- [ ] Preserve SSE and NDJSON framing.
+- [x] Preserve upstream SSE and translate it to Gemini/Anthropic events, legacy completion SSE and Ollama NDJSON for supported text streams.
 - [x] Preserve upstream headers, error bodies and retry semantics for the Worker OpenAI-compatible routes.
 - [ ] Test first-token delay and long-running streams.
 - [x] Test client cancellation and upstream abort in the Worker transport source fixtures; actual Workers runtime test remains pending.
@@ -371,6 +371,19 @@
 - [x] Allow `x-api-key`, `x-goog-api-key`, `anthropic-version` and `anthropic-beta` in CORS preflight.
 - [x] Allow PATCH and DELETE for authenticated dashboard administration.
 - [x] Add preflight route integration assertions for the supported protocol and admin headers/methods.
+### Small checklist 6.1g — Ollama API compatibility bridge
+- [x] Add authenticated `GET /api/tags` listing configured public model aliases.
+- [x] Add authenticated `POST /api/chat` request mapping for roles, messages and generation options.
+- [x] Add authenticated `POST /api/generate` prompt/system mapping.
+- [x] Map Ollama base64 image inputs to OpenAI-compatible image content parts.
+- [x] Map Ollama JSON output format and common temperature/top-p/top-k/seed/num_predict/stop options.
+- [x] Convert non-streaming chat/generate responses into Ollama response fields and usage counters.
+- [x] Convert OpenAI SSE chat chunks into Ollama NDJSON records and terminal done objects.
+- [x] Add safe model metadata output for the tags endpoint without exposing upstream credentials.
+- [x] Explicitly reject raw/template/context modes and streaming tool-call deltas not yet faithfully mapped.
+- [x] Add pure mapping fixtures and Worker route integration coverage for tags/chat/generate.
+- [x] Add Worker integration coverage for NDJSON streaming and terminal event semantics.
+- [ ] Validate with official Ollama clients and actual Workers runtime.
 ## Main objective 7 — Restore full dashboard/admin feature parity
 
 ### Small checklist 7.1 — Provider and model administration
@@ -462,9 +475,9 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 199/329 checklist items (60.5%).
+- **Completed:** 212/341 checklist items (62.2%).
 - **In progress:** 11.
-- **Not started:** 117.
+- **Not started:** 116.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
