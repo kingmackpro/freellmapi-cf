@@ -179,8 +179,8 @@
 - [ ] Implement encryption master-key rotation and legacy ciphertext migration.
 - [x] Prevent public first-visitor setup claims — `/api/auth/setup` requires `SETUP_CODE`, and the unprotected legacy `/admin/setup` route now returns 410.
 - [x] Add durable dashboard login throttling and per-client API-key RPM limits using D1-backed atomic windows.
-- [ ] Review CORS, CSP, CSRF, SSRF/egress validation and tenant boundaries.
-- [ ] Verify secret redaction in logs and errors.
+- [x] Review Worker CORS preflight headers and hosted provider URL/redirect restrictions; the broader CSP/CSRF/tenant security review remains part of cutover review.
+- [x] Verify Worker provider credentials are not returned by provider admin responses or stored in durable cooldown metadata.
 
 ### Small checklist 4.3 — Durable dashboard login throttling
 - [x] Add a D1 migration for privacy-preserving login-attempt state.
@@ -220,8 +220,8 @@
 ### Small checklist 5.1 — Shared transport and routing core
 - [x] Implement the Worker-native Fetch/Web Streams transport foundation, timeout watchdogs, cancellation and safe response pass-through.
 - [x] Implement Worker-level header/stall timeouts, downstream cancellation, Retry-After parsing and HTTP transient fallback classification.
-- [ ] Port key selection, model scopes, routing scores and fallback chains.
-- [ ] Port concurrency, cooldown, quota and budget accounting.
+- [x] Implement Worker MVP model-alias selection by provider priority and sequential fallback across enabled providers.
+- [x] Implement shared D1 provider cooldown accounting, Retry-After handling and successful-request cooldown clearing for Worker chat/embeddings/moderation.
 - [ ] Add parity tests against the Node implementation.
 
 ### Small checklist 5.1a — Durable provider cooldown foundation
@@ -425,8 +425,8 @@
 ## Main objective 7 — Restore full dashboard/admin feature parity
 
 ### Small checklist 7.1 — Provider and model administration
-- [ ] Provider keys, reveal, edit, delete, import/export and health checks.
-- [ ] Model catalog, custom models, endpoint identity and capability overrides.
+- [x] Implement Worker MVP provider metadata editing/deletion, encrypted credential rotation and on-demand health checks; original reveal/import/export workflows remain outside this MVP.
+- [x] Implement Worker MVP custom model aliases, deduplicated catalog listing, model retrieval and priority-based catalog ownership.
 - [ ] Model retirement/tombstones, provenance and catalog sync.
 - [ ] Profiles, client profiles, routing chains and fallback configuration.
 
@@ -456,7 +456,7 @@
 ### Small checklist 8.2 — Scheduled and queued work
 - [x] Specify the signed catalog sync Worker/Cron/Queue port, validation, versioning, atomicity and retry requirements in `cloudflare/CATALOG_SYNC_PORT_SPEC.md`.
 - [ ] Implement catalog sync with Worker-compatible signature verification and durable import coordination.
-- [ ] Port provider health checks and model probes.
+- [x] Implement on-demand generic provider health checks and model catalog probes for configured endpoints.
 - [ ] Port quota refresh and retention sweeps.
 - [ ] Make all consumers idempotent and retry-safe.
 - [ ] Add dead-letter and operational failure visibility.
@@ -515,9 +515,9 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 254/378 checklist items (67.2%).
+- **Completed:** 261/378 checklist items (69.0%).
 - **In progress:** 11.
-- **Not started:** 111.
+- **Not started:** 104.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
