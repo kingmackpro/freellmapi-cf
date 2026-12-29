@@ -80,6 +80,7 @@ export async function fetchProviderWithHeaderTimeout(
   input: RequestInfo | URL,
   init: RequestInit,
   timeoutMs = 30_000,
+  stallTimeoutMs = 90_000,
 ): Promise<Response> {
   const controller = new AbortController();
   const signals = [controller.signal];
@@ -95,7 +96,55 @@ export async function fetchProviderWithHeaderTimeout(
       await response.body?.cancel().catch(() => undefined);
       throw new ProviderTransportError("Provider redirects are disabled in hosted mode", "redirect_blocked");
     }
-    return response;
+    if (!response.body || stallTimeoutMs <= 0) return response;
+
+    // Wrap the upstream body so a stalled read aborts the upstream request.
+    // The watchdog is armed only while a downstream pull is waiting, avoiding
+    // false timeouts when the client applies backpressure between chunks.
+    const reader = response.body.getReader();
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      async pull(streamController) {
+        if (cancelled) return;
+        let watchdog: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const result = await Promise.race([
+            reader.read(),
+            new Promise<never>((_resolve, reject) => {
+              watchdog = setTimeout(() => {
+                controller.abort("provider_stream_stall");
+                reject(new ProviderTransportError("Provider response stream stalled", "timeout"));
+              }, stallTimeoutMs);
+            }),
+          ]);
+          if (watchdog !== undefined) clearTimeout(watchdog);
+          if (result.done) {
+            cancelled = true;
+            streamController.close();
+            reader.releaseLock();
+          } else {
+            streamController.enqueue(result.value);
+          }
+        } catch (cause) {
+          if (watchdog !== undefined) clearTimeout(watchdog);
+          cancelled = true;
+          await reader.cancel(cause).catch(() => undefined);
+          try { reader.releaseLock(); } catch { /* reader may already be released */ }
+          streamController.error(cause);
+        }
+      },
+      async cancel(reason) {
+        cancelled = true;
+        controller.abort("downstream_cancelled");
+        await reader.cancel(reason).catch(() => undefined);
+        try { reader.releaseLock(); } catch { /* reader may already be released */ }
+      },
+    });
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
   } catch (cause) {
     if (timer !== undefined) clearTimeout(timer);
     if (cause instanceof ProviderTransportError) throw cause;
