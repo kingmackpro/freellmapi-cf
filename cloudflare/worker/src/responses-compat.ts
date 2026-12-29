@@ -288,13 +288,23 @@ export async function createResponsesResponse(response: Response): Promise<Respo
         }
         if (ended) {
           if (buffer.trim()) { buffer += "\n"; continue; }
-          controller.enqueue(event(encoder, "response.completed", {
-            type: "response.completed",
-            response: responsesObjectFromChat({
-              id, model, created, choices: [{ message: { role: "assistant", content: text }, finish_reason: finalReason }],
-              usage,
-            }),
+          const completed = responsesObjectFromChat({
+            id, model, created, choices: [{ message: { role: "assistant", content: text }, finish_reason: finalReason }],
+            usage,
+          });
+          controller.enqueue(event(encoder, "response.output_text.done", {
+            type: "response.output_text.done", item_id: "msg_" + id, output_index: 0, content_index: 0, text,
           }));
+          controller.enqueue(event(encoder, "response.content_part.done", {
+            type: "response.content_part.done", item_id: "msg_" + id, output_index: 0, content_index: 0,
+            part: { type: "output_text", text, annotations: [] },
+          }));
+          controller.enqueue(event(encoder, "response.output_item.done", {
+            type: "response.output_item.done", output_index: 0, item: completed.output[0] ?? {
+              id: "msg_" + id, type: "message", status: "completed", role: "assistant", content: [],
+            },
+          }));
+          controller.enqueue(event(encoder, "response.completed", { type: "response.completed", response: completed }));
           controller.close();
           return;
         }
