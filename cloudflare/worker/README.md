@@ -303,3 +303,16 @@ semantics. File references and other non-inline modalities are not fully
 mapped. This is a protocol bridge, not the original native Google provider
 adapter or a guarantee of full Gemini API parity. Golden fixtures and Worker
 route integration tests are committed but have not been executed.
+
+
+### Provider health and model discovery MVP
+
+Authenticated admin routes now expose `GET /admin/providers/{id}/health` and
+`GET /admin/providers/{id}/models`. They decrypt the configured credential
+inside the Worker, query the validated provider `/models` endpoint with the
+shared timeout/cancellation transport, normalize OpenAI-style `data` and
+Ollama-style `models` lists, and return only public model metadata. Health
+results distinguish healthy, unhealthy, degraded and unreachable states and
+include latency/status/model count; credentials and raw authorization headers
+are never returned. These are generic catalog probes, not yet the original
+provider-specific health policy, quota probes or scheduled health polling.
