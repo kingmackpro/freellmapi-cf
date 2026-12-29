@@ -106,6 +106,12 @@ export class TenantStoragePrototype extends DurableObject<{}> {
     return rows.length > 0;
   }
 
+  async countRequestLogs(requestId: string): Promise<number> {
+    const row = this.ctx.storage.sql.exec<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM request_logs WHERE request_id = ?", requestId
+    ).toArray()[0];
+    return row?.count ?? 0;
+  }
   /** Call after the provider stream completes; the DO is not held across network I/O. */
   async recordRequestLog(log: { requestId: string; modelId: string; providerId: string | null; statusCode: number; durationMs: number; createdAt: number }): Promise<void> {
     this.ctx.storage.sql.exec(`
