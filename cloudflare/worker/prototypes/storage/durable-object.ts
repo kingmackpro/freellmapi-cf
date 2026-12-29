@@ -4,8 +4,13 @@ import { DurableObject } from "cloudflare:workers";
  * Experimental per-tenant SQLite Durable Object for the storage comparison.
  * It is not bound or used by the production Worker yet.
  */
-export class TenantStoragePrototype extends DurableObject {
-  constructor(ctx: DurableObjectState, env: unknown) {
+function encodeJson(value: unknown): string {
+  const encoded = JSON.stringify(value);
+  if (encoded === undefined) throw new TypeError("Value is not JSON-serializable");
+  return encoded;
+}
+export class TenantStoragePrototype extends DurableObject<{}> {
+  constructor(ctx: DurableObjectState, env: {}) {
     super(ctx, env);
     ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS provider_credentials (
@@ -33,7 +38,7 @@ export class TenantStoragePrototype extends DurableObject {
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(`INSERT INTO provider_credentials (credential_id, encrypted_value, updated_at) VALUES (?, ?, ?) ON CONFLICT(credential_id) DO UPDATE SET encrypted_value = excluded.encrypted_value, updated_at = excluded.updated_at`, credentialId, encryptedValue, updatedAt);
       this.ctx.storage.sql.exec(`INSERT INTO models (model_id, provider_id, config_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(model_id) DO UPDATE SET provider_id = excluded.provider_id, config_json = excluded.config_json, updated_at = excluded.updated_at`, modelId, providerId, JSON.stringify(config), updatedAt);
-      this.ctx.storage.sql.exec(`INSERT INTO settings (setting_key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`, settingKey, JSON.stringify(settingValue), updatedAt);
+      this.ctx.storage.sql.exec(`INSERT INTO settings (setting_key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`, settingKey, encodeJson(settingValue), updatedAt);
     });
   }
   async putCredential(id: string, encryptedValue: string, updatedAt: number): Promise<void> {
