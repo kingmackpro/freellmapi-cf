@@ -288,5 +288,52 @@ class DashboardPasswordResetSqlTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM dashboard_sessions").fetchone()[0], 2)
         self.assertIsNotNone(self.db.execute("SELECT 1 FROM dashboard_password_resets WHERE id=1").fetchone())
 
+
+class ClientApiRateLimitSqlTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.execute("""
+          CREATE TABLE client_api_rate_limits (
+            key_hash TEXT PRIMARY KEY,
+            window_started_at INTEGER NOT NULL,
+            request_count INTEGER NOT NULL DEFAULT 0
+          )
+        """)
+        self.window_ms = 60_000
+
+    def tearDown(self):
+        self.db.close()
+
+    def consume(self, key_hash, now):
+        return self.db.execute("""
+          INSERT INTO client_api_rate_limits (key_hash, window_started_at, request_count)
+          VALUES (?, ?, 1)
+          ON CONFLICT(key_hash) DO UPDATE SET
+            request_count = CASE
+              WHEN client_api_rate_limits.window_started_at <= ? THEN 1
+              ELSE client_api_rate_limits.request_count + 1
+            END,
+            window_started_at = CASE
+              WHEN client_api_rate_limits.window_started_at <= ? THEN ?
+              ELSE client_api_rate_limits.window_started_at
+            END
+          RETURNING window_started_at, request_count
+        """, (
+            key_hash, now, now - self.window_ms, now - self.window_ms, now,
+        )).fetchone()
+
+    def test_per_key_rpm_limit_and_key_isolation(self):
+        now = 1_800_000_000_000
+        self.assertEqual(self.consume("hash-a", now), (now, 1))
+        self.assertEqual(self.consume("hash-a", now + 1), (now, 2))
+        self.assertEqual(self.consume("hash-a", now + 2), (now, 3))
+        self.assertEqual(self.consume("hash-b", now + 2), (now + 2, 1))
+
+    def test_request_window_resets_after_one_minute(self):
+        now = 1_800_000_000_000
+        self.consume("hash-a", now)
+        self.consume("hash-a", now + 30_000)
+        self.assertEqual(self.consume("hash-a", now + self.window_ms + 1), (now + self.window_ms + 1, 1))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
