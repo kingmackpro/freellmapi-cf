@@ -1,7 +1,7 @@
 import { fetchProviderWithHeaderTimeout, normalizeHostedProviderBaseUrl } from "./provider-transport.js";
 import { buildOpenAICompatibleRequest, createOpenAICompatibleResponse, shouldFallbackToNextProvider } from "./openai-compatible.js";
 import { providerCooldownMs } from "./provider-cooldown.js";
-import { parseProviderAdapterSelection } from "./provider-adapter.js";
+import { isSupportedProviderAdapter, parseProviderAdapterSelection } from "./provider-adapter.js";
 import { buildChatBodyFromLegacyCompletion, createLegacyCompletionResponse } from "./legacy-completions.js";
 import { buildChatBodyFromGemini, createGeminiResponse } from "./gemini-compat.js";
 import { buildChatBodyFromAnthropic, createAnthropicResponse } from "./anthropic-compat.js";
@@ -552,9 +552,11 @@ async function listModels(env: Env): Promise<Response> {
     SELECT p.model_alias AS id, 'model' AS object, COALESCE(CAST(strftime('%s', p.created_at) AS INTEGER), 0) AS created, p.name AS owned_by
     FROM providers p
     WHERE p.enabled = 1
+      AND p.platform_id = 'custom' AND p.adapter_type = 'openai_compatible'
       AND p.id = (
         SELECT p2.id FROM providers p2
-        WHERE p2.enabled = 1 AND p2.model_alias = p.model_alias
+        WHERE p2.enabled = 1 AND p2.platform_id = 'custom'
+          AND p2.adapter_type = 'openai_compatible' AND p2.model_alias = p.model_alias
         ORDER BY p2.priority ASC, p2.id ASC LIMIT 1
       )
     ORDER BY p.priority ASC, p.id ASC
@@ -566,7 +568,7 @@ async function getModel(env: Env, modelId: string): Promise<Response> {
   const model = await env.DB.prepare(`
     SELECT p.model_alias AS id, 'model' AS object, COALESCE(CAST(strftime('%s', p.created_at) AS INTEGER), 0) AS created, p.name AS owned_by
     FROM providers p
-    WHERE p.enabled = 1 AND p.model_alias = ?
+    WHERE p.enabled = 1 AND p.platform_id = 'custom' AND p.adapter_type = 'openai_compatible' AND p.model_alias = ?
     ORDER BY p.priority ASC, p.id ASC LIMIT 1
   `).bind(modelId).first<{ id: string; object: string; created: number; owned_by: string }>();
   return model ? json(model) : error(`Model '${modelId}' not found`, 404, "model_not_found");
@@ -666,7 +668,7 @@ async function ollamaTags(request: Request, env: Env): Promise<Response> {
   const rateLimited = await consumeClientApiRequest(bearer(request), env);
   if (rateLimited) return rateLimited;
   const { results } = await env.DB.prepare(
-    "SELECT model_alias, MIN(created_at) AS created_at FROM providers WHERE enabled = 1 GROUP BY model_alias ORDER BY MIN(priority), MIN(id)",
+    "SELECT model_alias, MIN(created_at) AS created_at FROM providers WHERE enabled = 1 AND platform_id = 'custom' AND adapter_type = 'openai_compatible' GROUP BY model_alias ORDER BY MIN(priority), MIN(id)",
   ).all<{ model_alias: string; created_at: string }>();
   return json({
     models: results.map((row) => ({
@@ -803,7 +805,7 @@ async function createEmbeddings(request: Request, env: Env): Promise<Response> {
   }
 
   const { results } = await env.DB.prepare(
-    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND model_alias = ? ORDER BY priority ASC, id ASC",
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id = 'custom' AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
   ).bind(body.model).all<ProviderRow & { model_alias: string }>();
   if (!results.length) return error(`Model '${body.model}' is not configured`, 404, "model_not_found");
 
@@ -1013,6 +1015,9 @@ async function inspectProviderCatalog(
     "SELECT id, name, base_url, api_key_enc, platform_id, adapter_type, adapter_config_json FROM providers WHERE id = ?",
   ).bind(providerId).first<{ id: number; name: string; base_url: string; api_key_enc: string }>();
   if (!provider) throw new Error("Provider not found");
+  if (!isSupportedProviderAdapter(provider.platform_id, provider.adapter_type)) {
+    throw new Error("Provider adapter is not supported by this Worker build");
+  }
   const apiKey = await decryptSecret(env, provider.api_key_enc);
   const url = normalizeBaseUrl(provider.base_url) + "/models";
   const response = await fetchProviderWithHeaderTimeout(url, {
