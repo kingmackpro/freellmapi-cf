@@ -321,6 +321,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
           "accept": request.headers.get("accept") || "application/json",
         },
         body: JSON.stringify(upstreamBody),
+        signal: request.signal,
       }, 30_000);
 
       if (upstream.ok) {
