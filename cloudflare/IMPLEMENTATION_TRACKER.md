@@ -43,11 +43,12 @@
 
 ### Small checklist 2.1 — Runtime compatibility spike
 - [~] Add a dedicated Worker entry point and probe the supported Express HTTP bridge — an isolated Express 5 probe uses `cloudflare:node` `httpServerHandler`; runtime bundling and HTTP smoke tests are not yet run. GitHub Actions validation is intentionally deferred until implementation is substantially complete.
-- [ ] Identify middleware that works unchanged and middleware that needs replacement.
+- [x] Classify original Express middleware into reusable policy, Worker-native replacement and runtime-test-required groups in `cloudflare/MIDDLEWARE_RUNTIME_AUDIT.md`.
 - [ ] Validate streaming request and response behavior, cancellation and error propagation.
-- [ ] Confirm the current server's synchronous database initialization is isolated from the HTTP bridge.
+- [x] Confirm synchronous DB initialization and process bootstrap remain outside the isolated Express bridge and production Worker entrypoint.
 - [ ] Add a local Worker test command and a minimal smoke test.
-- [ ] Record compatibility failures with exact package/API and reproduction.
+- [x] Inventory Node process lifecycle, boot-time work and scheduled jobs that must move to Cron/Queues or remain local-only in `cloudflare/MIDDLEWARE_RUNTIME_AUDIT.md`.
+- [ ] Record runtime compatibility failures with exact package/API and reproduction after the Worker bridge is runnable.
 
 ### Small checklist 2.2 — Original React asset integration
 - [ ] Build the existing Vite client from the monorepo.
@@ -250,17 +251,17 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 ## Current execution pointer
 
 **Current main objective:** Main objective 3 — decide and implement persistent storage.
-**Current small checklist:** 1.2 — automated and feature-level inventory. The 33-module migration inventory, 17-table baseline schema manifest and 28-route mount/dependency-family map are committed. Remaining work is baseline seed semantics, transitive route→service→repository tracing, provider-by-provider protocol/capability fixtures, shared dashboard hook/dialog API mapping and hosted-scope classification. Storage remains a separate open decision pending D1/DO runtime evidence.
+**Current small checklist:** 1.2 — automated and feature-level inventory. The 33-module migration inventory, 17-table baseline schema manifest, 28-route mount/dependency-family map, dashboard first-pass map, 44-provider transport inventory and middleware/process-lifecycle audit are committed. Remaining work is baseline seed semantics, transitive route→service→repository tracing, provider-by-provider protocol/capability fixtures, shared dashboard hook/dialog API mapping and hosted-scope classification. Storage remains a separate open decision pending D1/DO runtime evidence.
 **Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 33 original migration modules enumerated and the 32 incremental modules first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
-**Next task:** finish baseline seed/data-effect extraction, then trace route imports to concrete repositories/providers. Complete shared dashboard hook/dialog endpoint discovery and provider-specific fixtures before returning to the storage runtime decision gate. GitHub Actions remains deferred as requested.
+**Next task:** finish baseline seed/data-effect extraction, then trace route imports to concrete repositories/providers. Complete shared dashboard hook/dialog endpoint discovery and provider-specific fixtures. Worker middleware/runtime tests and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
 **No production deployment has been attempted.**
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 20/143 checklist items (14.0%).
+- **Completed:** 23/144 checklist items (16.0%).
 - **In progress:** 10.
-- **Not started:** 111.
+- **Not started:** 109.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
