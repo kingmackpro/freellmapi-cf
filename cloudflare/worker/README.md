@@ -1,12 +1,23 @@
 # FreeLLMAPI Cloudflare Worker
 
-A Cloudflare-native OpenAI-compatible gateway MVP with a built-in web dashboard. It runs as a Worker, stores provider configuration in D1, encrypts upstream credentials with AES-256-GCM, and streams upstream response bodies back to clients.
+A Cloudflare-native OpenAI-compatible gateway MVP. It runs as a Worker, stores provider configuration in D1, encrypts upstream credentials with AES-256-GCM, and streams upstream response bodies back to clients. The Worker asset binding is now configured to serve the original React/Vite dashboard build, but the original dashboard API parity work is not yet complete.
 
-This is a separate Cloudflare implementation, not yet a full port of the original Node/Express server or React dashboard.
+This is still not a full port of the original Node/Express server.
 
 ## Dashboard
 
-Open the Worker root URL after deployment. On first visit, create a dashboard password (12+ characters). The first successful setup permanently claims the dashboard. **Protect a public Worker with Cloudflare Access before first setup if possible**: otherwise, the first person to reach the uninitialized setup page can claim it.
+Build the original dashboard from the repository root before starting Wrangler:
+
+```bash
+npm install
+npm run build -w client
+```
+
+Wrangler serves `../../client/dist` through Workers Static Assets. SPA deep links fall back to the React entry point. The Worker handles `/health`, `/admin/*`, `/api/*`, `/v1/*`, `/v1beta/*`, and `/mcp/*` before asset fallback.
+
+**Parity warning:** the original React dashboard is now the asset target, but its existing `/api/*` endpoints have not yet been fully implemented by this Worker. The old minimal dashboard HTML is no longer the root UI. Do not treat the original dashboard as fully functional on Cloudflare until the admin API parity checklist is complete.
+
+Open the Worker root URL after the client build and deployment. On first visit, create a dashboard password (12+ characters). The first successful setup permanently claims the dashboard. **Protect a public Worker with Cloudflare Access before first setup if possible**: otherwise, the first person to reach the uninitialized setup page can claim it.
 
 The dashboard includes:
 - Provider listing, enable/disable, deletion and manual provider creation
@@ -30,13 +41,14 @@ Each configured provider must expose an OpenAI-compatible `/chat/completions` en
 
 ## Deploy
 
-Run these commands from `cloudflare/worker`:
+Run the client build from the repository root first, then run these commands from `cloudflare/worker`:
 
-1. Install dependencies: `npm install`
-2. Create the D1 database: `npm run db:create`
-3. Copy the returned database ID into `wrangler.toml` (replace `REPLACE_WITH_D1_DATABASE_ID`).
-4. Apply migrations locally: `npm run db:migrate:local`
-5. Apply migrations remotely: `npm run db:migrate:remote`
+1. From the repository root, build the original dashboard: `npm run build -w client`
+2. Install Worker dependencies: `npm install`
+3. Create the D1 database: `npm run db:create`
+4. Copy the returned database ID into `wrangler.toml` (replace `REPLACE_WITH_D1_DATABASE_ID`).
+5. Apply migrations locally: `npm run db:migrate:local`
+6. Apply migrations remotely: `npm run db:migrate:remote`
 6. (Recommended for production) Generate a 32-byte encryption key and base64-encode it:
    `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
 7. (Recommended) Set the key as a Worker secret: `npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY`. If omitted, first-run setup generates a key and stores it in D1. This is convenient for initial testing, but a separately managed Worker secret provides better separation from the encrypted provider records.
