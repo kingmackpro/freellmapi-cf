@@ -515,7 +515,7 @@ async function getModel(env: Env, modelId: string): Promise<Response> {
     FROM providers p
     WHERE p.enabled = 1 AND p.model_alias = ?
     ORDER BY p.priority ASC, p.id ASC LIMIT 1
-  `).bind(modelId).first<{ id: string; object: string; owned_by: string }>();
+  `).bind(modelId).first<{ id: string; object: string; created: number; owned_by: string }>();
   return model ? json(model) : error(`Model '${modelId}' not found`, 404, "model_not_found");
 }
 
