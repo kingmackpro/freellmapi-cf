@@ -218,3 +218,13 @@ The SQL semantics harness includes lockout, one-time consumption, session
 invalidation and invalid-code tests. These are source-level and local SQLite
 checks only; D1 concurrency, Worker integration and the browser flow have not
 been run. OIDC and desktop-session auth remain unimplemented in the Worker.
+
+
+### Focused source test command
+
+From the repository root, run the Worker-facing Vitest suites with
+`npm run test:cloudflare-worker -w server`. The suite includes transport
+policy tests, OpenAI-compatible golden fixtures, and a Worker route/auth
+integration harness backed by in-memory SQLite through a D1-shaped test adapter.
+This exercises the Worker handler and SQL transaction patterns under Node; it
+does not replace Wrangler's actual Workers runtime or D1 integration tests.
