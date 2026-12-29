@@ -29,6 +29,8 @@ describe("Worker provider adapter selection", () => {
   it("does not let a caller claim an unported native platform", () => {
     expect(parseProviderAdapterSelection({ platformId: "google" }))
       .toMatchObject({ ok: false, code: "unsupported_provider_adapter" });
+    expect(parseProviderAdapterSelection({ platformId: null }))
+      .toMatchObject({ ok: false, code: "unsupported_provider_adapter" });
   });
 
   it("does not let a caller select an unregistered adapter implementation", () => {
