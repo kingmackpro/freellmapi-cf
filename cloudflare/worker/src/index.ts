@@ -662,10 +662,29 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
     let input: Record<string, unknown>;
     try { input = await request.json() as Record<string, unknown>; }
     catch { return error("Request body must be valid JSON"); }
-    if (typeof input.enabled !== "boolean") return error("enabled must be a boolean");
-    await env.DB.prepare("UPDATE providers SET enabled = ? WHERE id = ?")
-      .bind(input.enabled ? 1 : 0, Number(providerMatch[1])).run();
+    const updates: string[] = [];
+    const values: unknown[] = [];
+    if (input.enabled !== undefined) {
+      if (typeof input.enabled !== "boolean") return error("enabled must be a boolean");
+      updates.push("enabled = ?");
+      values.push(input.enabled ? 1 : 0);
+    }
+    if (input.priority !== undefined) {
+      if (!Number.isSafeInteger(input.priority)) return error("priority must be a safe integer");
+      updates.push("priority = ?");
+      values.push(input.priority);
+    }
+    if (!updates.length) return error("Provide enabled and/or priority to update");
+    values.push(Number(providerMatch[1]));
+    await env.DB.prepare("UPDATE providers SET " + updates.join(", ") + " WHERE id = ?").bind(...values).run();
     return json({ success: true });
+  }
+
+  if (url.pathname === "/admin/api-keys" && request.method === "GET") {
+    const { results } = await env.DB.prepare(
+      "SELECT id, label, enabled, created_at FROM client_keys ORDER BY id DESC",
+    ).all();
+    return json({ data: results });
   }
 
   if (url.pathname === "/admin/api-keys" && request.method === "POST") {
@@ -681,6 +700,21 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
     await env.DB.prepare("INSERT INTO client_keys (key_hash, label, enabled) VALUES (?, ?, 1)")
       .bind(hash, label).run();
     return json({ success: true, key, warning: "Copy this key now. It cannot be retrieved later." }, 201);
+  }
+
+  const apiKeyMatch = url.pathname.match(/^\/admin\/api-keys\/(\d+)$/);
+  if (apiKeyMatch && request.method === "PATCH") {
+    let input: { enabled?: unknown };
+    try { input = await request.json() as { enabled?: unknown }; }
+    catch { return error("Request body must be valid JSON"); }
+    if (typeof input.enabled !== "boolean") return error("enabled must be a boolean");
+    await env.DB.prepare("UPDATE client_keys SET enabled = ? WHERE id = ?")
+      .bind(input.enabled ? 1 : 0, Number(apiKeyMatch[1])).run();
+    return json({ success: true });
+  }
+  if (apiKeyMatch && request.method === "DELETE") {
+    await env.DB.prepare("DELETE FROM client_keys WHERE id = ?").bind(Number(apiKeyMatch[1])).run();
+    return json({ success: true });
   }
 
   return error("Admin route not found", 404);
