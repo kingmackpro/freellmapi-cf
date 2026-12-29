@@ -61,7 +61,7 @@ export function normalizeHostedProviderBaseUrl(value: string): string {
     throw new ProviderTransportError("Hosted provider endpoints must use the standard HTTPS port", "invalid_endpoint");
   }
   if (isBlockedHostname(url.hostname)) {
-    throw new ProviderTransportError("Local, private, and IP-literal provider endpoints are not available in hosted mode", "invalid_endpoint");
+    throw new ProviderTransportError("Local-name and IP-literal provider endpoints are not available in hosted mode", "invalid_endpoint");
   }
 
   url.hash = "";
