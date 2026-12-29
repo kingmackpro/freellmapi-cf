@@ -158,7 +158,7 @@
 ## Main objective 4 — Port authentication, secrets and security
 
 ### Small checklist 4.1 — Identity and sessions
-- [~] Port setup, login, logout and `/me` using the original email/password + Bearer-token shape; public setup now requires `SETUP_CODE`. Password/email changes, reset flows, durable lockouts, OIDC, desktop session and complete session lifecycle remain.
+- [~] Port setup, login, logout and `/me` using the original email/password + Bearer-token shape; public setup now requires `SETUP_CODE`. OIDC, desktop session, D1 runtime verification, browser integration and complete session lifecycle remain.
 - [ ] Port OIDC and callback flows where supported.
 - [ ] Replace in-memory lockouts and reauthentication state with durable shared state.
 - [ ] Validate cookie, redirect and trusted-origin behavior.
@@ -181,6 +181,17 @@
 - [x] Add SQLite SQL-semantics fixtures for lockout, persistence, independent accounts and window reset.
 - [ ] Run D1 migration and verify concurrent login attempts in the Worker runtime.
 - [ ] Add IP-wide abuse throttling and durable API-key request quotas.
+### Small checklist 4.4 — Password/email lifecycle parity
+- [x] Implement authenticated email changes with current-password verification and unique-email conflict handling.
+- [x] Implement authenticated password changes with current-password verification and session invalidation.
+- [x] Restrict credential changes to real, unexpired dashboard sessions rather than the static admin-token bypass.
+- [x] Persist per-session reauthentication failures and revoke the session after five incorrect current-password attempts.
+- [x] Implement non-enumerating forgot-password requests with a D1-backed 10-second issuance cooldown.
+- [x] Generate and log a random one-time reset code while persisting only its SHA-256 digest and 15-minute expiry.
+- [x] Atomically update the password, invalidate sessions and consume the reset grant in a D1 batch.
+- [x] Limit reset-code guessing to five failed attempts and invalidate the grant on the fifth failure.
+- [x] Add SQLite SQL-semantics fixtures for valid/invalid reset consumption, session invalidation and guess limits.
+- [ ] Execute auth lifecycle tests against D1 and verify browser flows in the original dashboard.
 ## Main objective 5 — Port provider transport, adapters and routing
 
 ### Small checklist 5.1 — Shared transport and routing core
@@ -211,7 +222,7 @@
 ### Small checklist 6.1a — Worker OpenAI model catalog endpoints
 - [x] Deduplicate public model aliases when multiple enabled providers serve the same alias.
 - [x] Select the highest-priority enabled provider as the catalog owner for each alias.
-- [x] Implement authenticated `GET /v1/models/{model_id}` retrieval with a model-not-found response.
+- [x] Implement authenticated `GET /v1/models/{model_id}` retrieval with a model-not-found response and standard OpenAI model fields.
 - [x] Add SQL-semantics coverage for duplicate aliases, disabled providers and priority ordering.
 - [ ] Validate list/retrieve behavior against D1 and an OpenAI SDK client.
 
@@ -329,9 +340,9 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 82/207 checklist items (39.6%).
+- **Completed:** 91/217 checklist items (41.9%).
 - **In progress:** 11.
-- **Not started:** 112.
+- **Not started:** 113.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
