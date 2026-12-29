@@ -76,14 +76,14 @@ Provider adapters should depend only on standard Fetch, Headers, Request/Respons
 
 ## Validation gates
 
-- [ ] Build a platform-to-adapter registry manifest using each provider instance's actual `platform` property, including dynamic gateways and specialist registrations.
+- [x] Build a source-level platform-to-adapter registry manifest for all 124 registrations, including dynamic gateways and specialist registrations; see `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`.
 - [ ] Audit every adapter's transitive imports and identify any remaining Node builtin, Buffer, process, filesystem, timer or socket use.
-- [ ] Implement a Worker Fetch transport and run golden request/response fixtures for every adapter family.
+- [~] Implement the first hosted Worker Fetch transport boundary and route MVP chat inference through it. Golden adapter request/response fixtures and runtime validation remain open.
 - [ ] Test SSE parsing, first-byte timeout, stream stall, truncation, client cancellation and cleanup.
-- [ ] Test URL allow/deny cases, private/loopback/metadata destinations, redirects and DNS-rebinding assumptions.
+- [~] Add source-level URL allow/deny and redirect tests for the hosted endpoint boundary. DNS-rebinding protection is not fully solved by hostname checks; connection-time egress policy remains a required security gate.
 - [ ] Decide whether hosted proxy support is a managed relay or an explicitly unavailable feature.
 - [ ] Confirm no provider key, relay credential, or proxy URL is exposed in logs or error messages.
 
 ## Source review result
 
-The shared no-proxy Fetch/Web Streams path is the most reusable portion. The proxy and URL-guard modules are the principal runtime/security rewrite boundary. Request context and attempt trace are also coupled to process-local AsyncLocalStorage and should be made explicit before porting routing and streaming.
+The shared no-proxy Fetch/Web Streams path is the most reusable portion. A first Worker-native transport now enforces HTTPS-only public hostname policy, rejects embedded credentials/query strings/non-standard ports/IP literals/local domains, rejects redirects, applies a response-header deadline and propagates downstream cancellation. This is a conservative baseline, not complete SSRF/DNS-rebinding protection; Cloudflare connection-time egress controls or a managed relay are still required for stronger guarantees. The proxy and URL-guard modules remain the principal runtime/security rewrite boundary. Request context and attempt trace are also coupled to process-local AsyncLocalStorage and should be made explicit before porting routing and streaming.
