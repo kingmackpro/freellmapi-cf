@@ -158,6 +158,22 @@ async function issueSession(env: Env, email: string | null = null, status = 200)
   });
 }
 
+async function dashboardSessionTokenHash(request: Request, env: Env): Promise<string | null> {
+  const token = bearer(request);
+  if (!token) return null;
+  const tokenHash = await sha256(token);
+  const row = await env.DB.prepare(
+    "SELECT token_hash FROM dashboard_sessions WHERE token_hash = ? AND expires_at > ?",
+  ).bind(tokenHash, Date.now()).first();
+  return row ? tokenHash : null;
+}
+
+function generatePasswordResetCode(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  return [...bytes].map((byte) => alphabet[byte & 31]).join("");
+}
+
 function dashboardLoginRateLimitResponse(blockedUntil: number | null): Response | null {
   if (blockedUntil === null) return null;
   const retryAfter = Math.max(1, Math.ceil((blockedUntil - Date.now()) / 1000));
@@ -176,7 +192,7 @@ const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
  * normalized account email is persisted; the raw address is never duplicated
  * in the rate-limit table. The sixth attempt in a 15-minute window is locked.
  */
-async function consumeDashboardLoginAttempt(env: Env, email: string): Promise<{ blockedUntil: number | null }> {
+async function consumeDashboardLoginAttempt(env: Env, email: string, maxAttempts = LOGIN_MAX_ATTEMPTS): Promise<{ blockedUntil: number | null }> {
   const now = Date.now();
   const emailHash = await sha256("dashboard-login:" + email.trim().toLowerCase());
   const row = await env.DB.prepare(`
@@ -208,7 +224,7 @@ async function consumeDashboardLoginAttempt(env: Env, email: string): Promise<{ 
     now,
     now,
     now - LOGIN_WINDOW_MS,
-    LOGIN_MAX_ATTEMPTS,
+    maxAttempts,
     now + LOGIN_LOCKOUT_MS,
   ).first<{ blocked_until: number | null }>();
   return { blockedUntil: row?.blocked_until && row.blocked_until > now ? row.blocked_until : null };
