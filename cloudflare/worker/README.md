@@ -52,11 +52,11 @@ npm install
 npx wrangler dev --config wrangler.express-spike.toml
 ```
 
-Then request `GET /__bridge/health`. CI bundles this probe with Wrangler's `--dry-run` and starts it under `wrangler dev --local` to request `/__bridge/health`; neither step deploys anything.
+Then request `GET /__bridge/health`. Once the implementation is ready, add a CI job to bundle this probe with Wrangler's `--dry-run` and start it under `wrangler dev --local` to request `/__bridge/health`. CI is intentionally deferred while implementation is in progress.
 
 ## CI checks
 
-`.github/workflows/cloudflare-shell.yml` builds the original React dashboard, checks that `client/dist/index.html` exists, installs the Worker package dependencies, runs the Worker TypeScript check, and bundles the isolated Express bridge probe with Wrangler dry-run. It does not deploy or require Cloudflare credentials. Wrangler local asset-serving behavior still needs a separate smoke test.
+GitHub Actions validation is intentionally postponed until the Cloudflare implementation is developed. The planned checks are the original React dashboard build, Worker typecheck, Wrangler bundle validation, and local runtime smoke tests. Do not treat these checks as currently configured or passing.
 
 ## Deploy
 
