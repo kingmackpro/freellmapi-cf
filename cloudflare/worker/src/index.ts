@@ -589,7 +589,15 @@ async function createEmbeddings(request: Request, env: Env): Promise<Response> {
   if (!results.length) return error(`Model '${body.model}' is not configured`, 404, "model_not_found");
 
   const failures: string[] = [];
+  let skippedCooldowns = 0;
+  let earliestCooldown: number | null = null;
   for (const provider of results) {
+    const cooldownUntil = await providerCooldownUntil(env, provider.id);
+    if (cooldownUntil !== null && cooldownUntil > Date.now()) {
+      skippedCooldowns++;
+      earliestCooldown = earliestCooldown === null ? cooldownUntil : Math.min(earliestCooldown, cooldownUntil);
+      continue;
+    }
     try {
       const apiKey = await decryptSecret(env, provider.api_key_enc);
       const url = `${normalizeBaseUrl(provider.base_url)}/embeddings`;
@@ -604,14 +612,26 @@ async function createEmbeddings(request: Request, env: Env): Promise<Response> {
         body: JSON.stringify(upstreamBody),
         signal: request.signal,
       }, 30_000);
-      if (upstream.ok || !shouldFallbackToNextProvider(upstream.status)) {
+      if (upstream.ok) {
+        await clearProviderCooldown(env, provider.id);
         return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
       }
-      const detail = (await upstream.text()).slice(0, 500);
-      failures.push(provider.name + ": HTTP " + upstream.status + " " + detail);
+      if (!shouldFallbackToNextProvider(upstream.status)) {
+        return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
+      }
+      const errorBody = await parseUpstreamErrorBody(upstream);
+      const delay = providerCooldownMs(upstream.status, upstream.headers.get("retry-after"), errorBody);
+      await setProviderCooldown(env, provider.id, upstream.status, delay, typeof errorBody === "string" ? errorBody : JSON.stringify(errorBody));
+      failures.push(provider.name + ": HTTP " + upstream.status + " " + String(typeof errorBody === "string" ? errorBody : JSON.stringify(errorBody)).slice(0, 500));
     } catch (cause) {
       failures.push(`${provider.name}: ${cause instanceof Error ? cause.message : "request failed"}`);
     }
+  }
+  if (skippedCooldowns === results.length && earliestCooldown !== null) {
+    return new Response(JSON.stringify({ error: { message: "All configured embedding providers are cooling down", type: "provider_cooldown" } }), {
+      status: 503,
+      headers: { ...JSON_HEADERS, ...CORS_HEADERS, "retry-after": String(Math.max(1, Math.ceil((earliestCooldown - Date.now()) / 1000))), "cache-control": "no-store" },
+    });
   }
   return json({ error: { message: "All configured embedding providers failed", type: "upstream_error", details: failures } }, 502);
 }
