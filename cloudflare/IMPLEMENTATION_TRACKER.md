@@ -35,7 +35,7 @@
 **Outcome:** The original React dashboard and backend HTTP routes run through a Worker entry point, with no deployment yet.
 
 ### Small checklist 2.1 — Runtime compatibility spike
-- [~] Add a dedicated Worker entry point and validate the supported Express HTTP bridge — an isolated Express 5 probe now uses `cloudflare:node` `httpServerHandler`; Wrangler dry-run bundling and a local Workers runtime HTTP smoke test are now wired into CI; execution is pending.
+- [~] Add a dedicated Worker entry point and probe the supported Express HTTP bridge — an isolated Express 5 probe uses `cloudflare:node` `httpServerHandler`; runtime bundling and HTTP smoke tests are not yet run. GitHub Actions validation is intentionally deferred until implementation is substantially complete.
 - [ ] Identify middleware that works unchanged and middleware that needs replacement.
 - [ ] Validate streaming request and response behavior, cancellation and error propagation.
 - [ ] Confirm the current server's synchronous database initialization is isolated from the HTTP bridge.
@@ -48,8 +48,8 @@
 - [x] Configure SPA fallback for deep links.
 - [x] Configure Worker-first routing for health, admin, API and protocol paths.
 - [x] Remove the embedded MVP dashboard from the root production path.
-- [~] Port original dashboard authentication contract — added `/api/auth/status`, `/setup`, `/login`, `/logout`, and `/me` with Bearer-token session responses and D1-backed token hashes; email column migration added. Still pending browser integration, lockout/rate-limit parity, password changes, reset flows, OIDC, desktop session behavior and runtime verification.
-- [ ] Verify asset serving with Wrangler locally (not yet run; CI workflow currently builds assets and typechecks only).
+- [~] Port original dashboard authentication contract — added `/api/auth/status`, `/setup`, `/login`, `/logout`, and `/me` with Bearer-token session responses and D1-backed token hashes; added the email migration, corrected login handler/email validation, and require the `SETUP_CODE` Worker secret for public first-run setup. Still pending browser integration, durable lockout/rate-limit parity, password/email changes, reset flows, OIDC, desktop session behavior and runtime verification.
+- [ ] Verify asset serving with Wrangler locally (not yet run; CI validation is deferred).
 - [~] Make missing `/api/*`, `/v1beta/*`, and `/mcp/*` routes fail explicitly as JSON `501 not_implemented` instead of incorrectly receiving SPA `index.html`; full original dashboard `/api/*` contract remains unimplemented.
 
 ### Small checklist 2.3 — Runtime shell quality gate
@@ -93,7 +93,7 @@
 ## Main objective 4 — Port authentication, secrets and security
 
 ### Small checklist 4.1 — Identity and sessions
-- [~] Port setup, login, logout and `/me` using the original email/password + Bearer-token shape; password changes, reset flows, durable lockouts, OIDC, desktop session and complete session lifecycle remain.
+- [~] Port setup, login, logout and `/me` using the original email/password + Bearer-token shape; public setup now requires `SETUP_CODE`. Password/email changes, reset flows, durable lockouts, OIDC, desktop session and complete session lifecycle remain.
 - [ ] Port OIDC and callback flows where supported.
 - [ ] Replace in-memory lockouts and reauthentication state with durable shared state.
 - [ ] Validate cookie, redirect and trusted-origin behavior.
