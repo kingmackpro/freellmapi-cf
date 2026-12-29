@@ -56,10 +56,13 @@ export default {
       );
       const claimed = await store.claimCooldown(tenantId, credentialId, now, now + 30_000);
       await store.recordRequestLog(tenantId, { requestId, modelId, providerId: credentialId, statusCode: 200, durationMs: Math.round(performance.now() - started), createdAt: Date.now() });
-      const [credential, model, setting] = await Promise.all([
-        store.getCredential(tenantId, credentialId), store.getModel(tenantId, modelId), store.getSetting(tenantId, "prototype.mode")
+      const otherTenant = new D1StoragePrototype(env.DB);
+      const [credential, model, setting, foreignCredential] = await Promise.all([
+        store.getCredential(tenantId, credentialId), store.getModel(tenantId, modelId), store.getSetting(tenantId, "prototype.mode"),
+        otherTenant.getCredential(`${tenantId}-other`, credentialId)
       ]);
-      return json({ backend: "d1", operation, roundtrip: !!credential && !!model && !!setting, cooldownClaimed: claimed, durationMs: performance.now() - started });
+      await store.recordRequestLog(tenantId, { requestId, modelId, providerId: credentialId, statusCode: 200, durationMs: Math.round(performance.now() - started), createdAt: Date.now() });
+      return json({ backend: "d1", operation, roundtrip: !!credential && !!model && !!setting, tenantIsolation: foreignCredential === null, cooldownClaimed: claimed, durationMs: performance.now() - started });
     }
 
     const id = env.TENANT_STORAGE.idFromName(tenantId);
@@ -75,9 +78,11 @@ export default {
       { enabled: true, supportsStreaming: true }, "prototype.mode", { value: "comparison" }, now);
     const claimed = await store.claimCooldown(credentialId, now, now + 30_000);
     await store.recordRequestLog({ requestId, modelId, providerId: credentialId, statusCode: 200, durationMs: Math.round(performance.now() - started), createdAt: Date.now() });
-    const [credential, model, setting] = await Promise.all([
-      store.getCredential(credentialId), store.getModel(modelId), store.getSetting("prototype.mode")
+    const otherStore = env.TENANT_STORAGE.get(env.TENANT_STORAGE.idFromName(`${tenantId}-other`));
+    const [credential, model, setting, foreignCredential] = await Promise.all([
+      store.getCredential(credentialId), store.getModel(modelId), store.getSetting("prototype.mode"), otherStore.getCredential(credentialId)
     ]);
-    return json({ backend: "do", operation, roundtrip: !!credential && !!model && !!setting, cooldownClaimed: claimed, durationMs: performance.now() - started });
+    await store.recordRequestLog({ requestId, modelId, providerId: credentialId, statusCode: 200, durationMs: Math.round(performance.now() - started), createdAt: Date.now() });
+    return json({ backend: "do", operation, roundtrip: !!credential && !!model && !!setting, tenantIsolation: foreignCredential === null, cooldownClaimed: claimed, durationMs: performance.now() - started });
   },
 } satisfies ExportedHandler<Env>;
