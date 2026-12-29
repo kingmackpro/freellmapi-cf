@@ -273,7 +273,7 @@ The baseline does not declare foreign keys for all columns that conceptually ref
 
 - The baseline performs guarded ALTERs for columns that may be missing in an older database. A fresh baseline table definition already contains some of these fields, so a D1 port should express the final schema once rather than replaying redundant ALTER statements blindly.
 - The baseline includes a large curated catalog seed and quirk seed. It is application data, not throwaway sample data. A later task must inventory seed identities, upsert semantics and deletions before replacing it with a catalog import.
-- The baseline's `down` implementation is intentionally non-destructive. Treat baseline rollback as unsupported unless a separately tested data-export/restore plan is approved.
+- The baseline's `down` implementation throws `Legacy baseline is irreversible - restore from backup`. Treat baseline rollback as unsupported unless a separately tested data-export/restore plan is approved.
 - The final schema after the 32 incremental migrations includes additional columns/tables/indexes. Use `cloudflare/MIGRATION_INVENTORY.md` as the next layer of the schema map; this file is not the complete post-migration schema.
 
 ## Validation still required
