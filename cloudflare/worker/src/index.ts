@@ -1244,9 +1244,26 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
   return error("Admin route not found", 404);
 }
 
+const VERSIONLESS_API_ALIASES: Record<string, string> = {
+  "/chat/completions": "/v1/chat/completions",
+  "/completions": "/v1/completions",
+  "/responses": "/v1/responses",
+  "/embeddings": "/v1/embeddings",
+  "/moderations": "/v1/moderations",
+  "/messages": "/v1/messages",
+};
+
+function normalizeApiCompatibilityPath(pathname: string): string {
+  if (VERSIONLESS_API_ALIASES[pathname]) return VERSIONLESS_API_ALIASES[pathname];
+  if (pathname.startsWith("/v1/v1/")) return pathname.slice(3);
+  if (pathname.startsWith("/v1beta/v1beta/")) return pathname.slice(7);
+  return pathname;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    url.pathname = normalizeApiCompatibilityPath(url.pathname);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
     const bootstrap = await bootstrapRoute(request, env, url);
     if (bootstrap) return bootstrap;
