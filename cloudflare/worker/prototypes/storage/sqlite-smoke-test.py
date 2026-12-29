@@ -104,10 +104,6 @@ class StorageSqlSemanticsTests(unittest.TestCase):
         self.assertEqual(count, 1)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
-
 LOGIN_LIMIT_SQL = """
 INSERT INTO dashboard_login_attempts (email_hash, window_started_at, attempts, blocked_until)
 VALUES (?, ?, 1, NULL)
@@ -180,3 +176,6 @@ class DashboardLoginLimitSqlTests(unittest.TestCase):
             ("sha256:account-a",),
         ).fetchone()
         self.assertEqual(row, (1, None))
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
