@@ -402,3 +402,12 @@ independent API-key buckets and 60-second window reset. I executed the exact
 UPSERT SQL pattern against an in-memory SQLite database and verified five
 assertions successfully. This validates the SQL semantics only; D1 concurrency
 and the Worker request integration suite still require a real runtime run.
+
+
+### API path compatibility aliases
+
+The Worker normalizes common versionless OpenAI paths (`/chat/completions`,
+`/completions`, `/responses`, `/embeddings`, `/moderations` and
+`/messages`) to their `/v1` equivalents, and removes one duplicated
+`/v1/v1/` or `/v1beta/v1beta/` prefix. The dashboard's `/models` browser
+route is deliberately not rewritten, so the React SPA route remains intact.
