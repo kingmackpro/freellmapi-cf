@@ -10,7 +10,7 @@ export interface PrototypeRequestLog {
 }
 
 function encodeJson(value: unknown): string {
-  const encoded = encodeJson(value);
+  const encoded = JSON.stringify(value);
   if (encoded === undefined) throw new TypeError("Value is not JSON-serializable");
   return encoded;
 }
