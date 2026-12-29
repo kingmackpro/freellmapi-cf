@@ -119,9 +119,12 @@ export function buildChatBodyFromAnthropic(input: unknown): JsonRecord {
     messages,
     max_tokens: body.max_tokens,
   };
-  for (const field of ["temperature", "top_p", "top_k", "stop_sequences", "stream", "metadata"] as const) {
+  for (const field of ["temperature", "top_p", "top_k", "stop_sequences", "stream"] as const) {
     if (body[field] !== undefined) output[field === "stop_sequences" ? "stop" : field] = body[field];
   }
+  const metadata = record(body.metadata);
+  if (typeof metadata?.user_id === "string") output.user = metadata.user_id;
+  if (body.thinking !== undefined) throw new TypeError("Anthropic thinking configuration is not yet supported by this compatibility bridge");
   const tools = anthropicToolsToOpenAI(body.tools);
   if (tools) output.tools = tools;
   const toolChoice = anthropicToolChoiceToOpenAI(body.tool_choice);
@@ -219,14 +222,19 @@ export async function createAnthropicResponse(response: Response): Promise<Respo
     let messageId = "msg_worker";
     let model = "";
     let outputTokens = 0;
+    let contentBlockStarted = false;
+    let finalStopReason = "end_turn";
     const stream = new ReadableStream<Uint8Array>({
       async pull(controller) {
         if (!started) {
           started = true;
+          model = headers.get("x-freellmapi-model") ?? model;
           controller.enqueue(sseEvent("message_start", {
             type: "message_start",
             message: { id: messageId, type: "message", role: "assistant", content: [], model, stop_reason: null, stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } },
           }, encoder));
+          controller.enqueue(sseEvent("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }, encoder));
+          contentBlockStarted = true;
           return;
         }
         while (true) {
@@ -239,8 +247,8 @@ export async function createAnthropicResponse(response: Response): Promise<Respo
             if (data === "[DONE]") {
               if (!ended) {
                 ended = true;
-                controller.enqueue(sseEvent("content_block_stop", { type: "content_block_stop", index: 0 }, encoder));
-                controller.enqueue(sseEvent("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: outputTokens } }, encoder));
+                if (contentBlockStarted) controller.enqueue(sseEvent("content_block_stop", { type: "content_block_stop", index: 0 }, encoder));
+                controller.enqueue(sseEvent("message_delta", { type: "message_delta", delta: { stop_reason: finalStopReason, stop_sequence: null }, usage: { output_tokens: outputTokens } }, encoder));
                 controller.enqueue(sseEvent("message_stop", { type: "message_stop" }, encoder));
               }
               controller.close();
@@ -251,6 +259,8 @@ export async function createAnthropicResponse(response: Response): Promise<Respo
               const chunk = record(JSON.parse(data)) ?? {};
               if (typeof chunk.id === "string") messageId = chunk.id.replace(/^chatcmpl/, "msg");
               if (typeof chunk.model === "string") model = chunk.model;
+              const usage = record(chunk.usage);
+              if (typeof usage?.completion_tokens === "number") outputTokens = usage.completion_tokens;
               const choices = Array.isArray(chunk.choices) ? chunk.choices : [];
               const first = record(choices[0]) ?? {};
               const delta = record(first.delta) ?? {};
@@ -262,13 +272,8 @@ export async function createAnthropicResponse(response: Response): Promise<Respo
                 return;
               }
               if (first.finish_reason) {
-                const reason = stopReason(first.finish_reason) ?? "end_turn";
-                controller.enqueue(sseEvent("message_delta", {
-                  type: "message_delta",
-                  delta: { stop_reason: reason, stop_sequence: null },
-                  usage: { output_tokens: outputTokens },
-                }, encoder));
-                return;
+                finalStopReason = stopReason(first.finish_reason) ?? "end_turn";
+                continue;
               }
             } catch { /* Ignore malformed intermediary provider frames. */ }
             continue;
@@ -279,8 +284,8 @@ export async function createAnthropicResponse(response: Response): Promise<Respo
             buffer += decoder.decode();
             ended = true;
             if (!buffer.trim()) {
-              controller.enqueue(sseEvent("content_block_stop", { type: "content_block_stop", index: 0 }, encoder));
-              controller.enqueue(sseEvent("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: outputTokens } }, encoder));
+              if (contentBlockStarted) controller.enqueue(sseEvent("content_block_stop", { type: "content_block_stop", index: 0 }, encoder));
+              controller.enqueue(sseEvent("message_delta", { type: "message_delta", delta: { stop_reason: finalStopReason, stop_sequence: null }, usage: { output_tokens: outputTokens } }, encoder));
               controller.enqueue(sseEvent("message_stop", { type: "message_stop" }, encoder));
               controller.close();
               return;
