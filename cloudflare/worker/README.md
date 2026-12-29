@@ -193,3 +193,28 @@ It predated the setup-code gate and would otherwise remain an alternate public
 administrator-claim path. New installations must use `POST /api/auth/setup`
 with the `SETUP_CODE` Worker secret. Existing installations can continue to
 use the legacy login route, which shares the durable login throttle.
+
+
+### Dashboard password and email lifecycle
+
+The Worker now implements the original dashboard's
+`POST /api/auth/change-password`, `POST /api/auth/change-email`,
+`POST /api/auth/forgot-password` and `POST /api/auth/reset-password`
+contracts. Credential changes require a real, unexpired D1 session token (not
+the optional static admin token) and verification of the current password.
+Five incorrect reauthentication attempts revoke that session. Password changes
+invalidate all dashboard sessions.
+
+Password recovery uses a single active, random 10-character code, stores only
+its SHA-256 digest, expires after 15 minutes, and logs the code for the operator
+to retrieve. Issuance is limited to one request per 10 seconds; five incorrect
+code guesses invalidate the grant. Reset updates the password, invalidates all
+sessions, consumes the code and issues a new session in a D1 batch transaction.
+The response is non-enumerating when no account exists. Migration
+`0005_dashboard_password_resets.sql` creates the reset state and
+`0006_dashboard_reset_attempts.sql` adds the guess counter.
+
+The SQL semantics harness includes lockout, one-time consumption, session
+invalidation and invalid-code tests. These are source-level and local SQLite
+checks only; D1 concurrency, Worker integration and the browser flow have not
+been run. OIDC and desktop-session auth remain unimplemented in the Worker.
