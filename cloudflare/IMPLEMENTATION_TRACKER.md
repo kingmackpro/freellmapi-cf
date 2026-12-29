@@ -46,7 +46,8 @@
 - [x] Audit current signed catalog synchronization, Ed25519 trust boundary, catalog families, ownership/override rules, optional snapshot semantics and scheduled execution in `cloudflare/CATALOG_SYNC_PORT_SPEC.md`.
 - [x] Map React Router screens and page-level literal API paths in `cloudflare/DASHBOARD_SCREEN_MAP.md`.
 - [x] Map AuthGate, settings dialog, provider-key dialogs, backup flows, client profiles, premium and Playground conversation APIs in `cloudflare/DASHBOARD_SHARED_API_MAP.md`.
-- [~] Scan remaining shared components and page child components for dynamic/indirect API calls.
+- [x] Audit shared shell, auth gate, settings, updates, premium, command palette and desktop-only bridge API dependencies in `cloudflare/DASHBOARD_SHARED_COMPONENT_AUDIT.md`.
+- [~] Scan remaining page child components for dynamic/indirect API calls and reconcile all endpoint paths with the route map.
 - [x] Create a consolidated hosted Worker/local companion feature matrix in `cloudflare/HOSTED_LOCAL_SCOPE_MATRIX.md`.
 - [~] Resolve the open product decisions for local Ollama/Docker companion support, outbound HTTP/SOCKS proxy support and desktop/CLI relationship to the hosted API.
 
@@ -267,7 +268,7 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 ## Current execution pointer
 
 **Current main objective:** Main objective 1 — establish the baseline and full migration inventory.
-**Current small checklist:** 1.2 — automated and feature-level inventory. The 67-entry registered migration inventory (plus one imported-but-unregistered migration candidate), 17-table baseline schema manifest, machine-readable historical catalog manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, detailed routing/persistence runtime audit, dashboard first-pass map, refreshed provider registration count and provider transport runtime audit are committed. Remaining work includes effective provider platform mapping, provider fixtures, transitive dependency completion, remaining shared-component API discovery and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
+**Current small checklist:** 1.2 — automated and feature-level inventory. The 67-entry registered migration inventory (plus one imported-but-unregistered migration candidate), 17-table baseline schema manifest, machine-readable historical catalog manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, detailed routing/persistence runtime audit, dashboard first-pass map, shared dashboard component API audit, refreshed provider registration count and provider transport runtime audit are committed. Remaining work includes effective provider platform mapping, provider fixtures, deeper transitive dependency completion, page-level indirect API discovery and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
 **Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 67 registered migration modules enumerated and first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
 **Next task:** finish effective provider platform mapping and provider fixtures, then complete shared dashboard component/API discovery. The historical catalog manifest is committed, and the source registry count has been refreshed to 67 registered migrations plus one imported-but-unregistered candidate. Routing/persistence and provider transport runtime boundaries are documented in their audit files. Worker middleware/runtime tests and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
@@ -275,7 +276,7 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 40/159 checklist items (25.2%).
+- **Completed:** 41/160 checklist items (25.6%).
 - **In progress:** 10.
 - **Not started:** 107.
 - **Blocked:** 1.
