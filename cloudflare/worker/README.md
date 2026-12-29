@@ -179,3 +179,10 @@ The exact SQL pattern has additional Python SQLite semantics fixtures in
 `prototypes/storage/sqlite-smoke-test.py`. That validates SQLite SQL behavior,
 not D1 concurrency or Worker request integration. IP-wide throttling,
 distributed API-key rate limits, and full auth lifecycle parity remain open.
+
+
+The MVP OpenAI model catalog now deduplicates aliases when several configured
+providers serve the same public model name, choosing the highest-priority
+enabled provider as the catalog owner. It also implements authenticated
+`GET /v1/models/{model_id}` retrieval. The catalog selection SQL has a matching
+SQLite semantics fixture; this is not a substitute for D1 integration testing.
