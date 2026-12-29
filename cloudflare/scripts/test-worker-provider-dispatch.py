@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the exact chat-provider SQL against the ordered Worker migrations.
-
-This is a focused regression test for adapter dispatch isolation. It extracts
-the SQL used by the Worker handler, applies the real D1 migration chain to an
-in-memory SQLite database, and proves that unported adapters never enter the
-generic OpenAI-compatible chat route.
-"""
+"""Regression tests for Worker OpenAI-compatible provider dispatch."""
 from pathlib import Path
 import re
 import sqlite3
@@ -14,6 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "worker" / "migrations"
 WORKER_ENTRY = ROOT / "worker" / "src" / "index.ts"
+SUPPORTED = ("custom", "groq", "cerebras", "bai", "anyapi", "powertokens", "mistral")
 
 
 def load_chat_provider_query() -> str:
@@ -29,33 +24,50 @@ def load_chat_provider_query() -> str:
         raise AssertionError("Could not find the chatCompletions provider query in Worker source")
     return match.group(1)
 
+
 class WorkerProviderDispatchTests(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         for migration in sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]_*.sql")):
             self.db.executescript(migration.read_text(encoding="utf-8"))
+        rows = [
+            ("custom", "openai_compatible", 1, 10),
+            ("groq", "openai_compatible", 1, 20),
+            ("cerebras", "openai_compatible", 1, 30),
+            ("bai", "openai_compatible", 1, 40),
+            ("anyapi", "openai_compatible", 1, 50),
+            ("powertokens", "openai_compatible", 1, 60),
+            ("mistral", "openai_compatible", 1, 70),
+            ("google", "native_google", 1, 80),
+            ("google", "openai_compatible", 1, 90),
+            ("unknown", "openai_compatible", 1, 100),
+            ("custom", "openai_compatible", 0, 110),
+        ]
+        for i, (platform, adapter, enabled, priority) in enumerate(rows, 1):
+            self.db.execute(
+                "INSERT INTO providers (id,name,base_url,model,model_alias,api_key_enc,enabled,priority,platform_id,adapter_type) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (i, platform, "https://provider.example/v1", "upstream-model", "shared-alias",
+                 "cipher", enabled, priority, platform, adapter),
+            )
 
     def tearDown(self):
         self.db.close()
 
-    def test_chat_query_only_selects_enabled_custom_openai_compatible_rows(self):
-        rows = [
-            ("Supported custom", "https://custom.example/v1", "m-a", "shared", "enc", 1, 20, "custom", "openai_compatible", "{}"),
-            ("Native Google", "https://google.example/v1", "gemini", "shared", "enc", 1, 1, "google", "google_native", "{}"),
-            ("Unknown adapter", "https://unknown.example/v1", "m-b", "shared", "enc", 1, 2, "custom", "unknown", "{}"),
-            ("Disabled custom", "https://disabled.example/v1", "m-c", "shared", "enc", 0, 3, "custom", "openai_compatible", "{}"),
-        ]
-        self.db.executemany(
-            """INSERT INTO providers
-               (name, base_url, model, model_alias, api_key_enc, enabled, priority,
-                platform_id, adapter_type, adapter_config_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            rows,
-        )
+    def test_chat_query_selects_only_implemented_platforms(self):
+        rows = self.db.execute(load_chat_provider_query(), ("shared-alias",)).fetchall()
+        self.assertEqual([row[0] for row in rows], list(range(1, 8)))
+        self.assertEqual(tuple(SUPPORTED), tuple(row[8] for row in rows))
 
-        selected = self.db.execute(load_chat_provider_query(), ("shared",)).fetchall()
-        self.assertEqual([row[1] for row in selected], ["Supported custom"])
-        self.assertEqual(selected[0][8:10], ("custom", "openai_compatible"))
+    def test_model_catalog_embeddings_and_moderation_share_allowlist(self):
+        source = WORKER_ENTRY.read_text(encoding="utf-8")
+        expected = "platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral')"
+        self.assertGreaterEqual(source.count(expected), 5)
+
+    def test_provider_creation_checks_registered_platform_endpoint(self):
+        source = WORKER_ENTRY.read_text(encoding="utf-8")
+        self.assertIn("isCanonicalProviderBaseUrl(adapterSelection.value.platformId, normalizedUrl)", source)
+        self.assertIn("adapterSelection.value.platformId, adapterSelection.value.configJson", source)
 
 
 if __name__ == "__main__":
