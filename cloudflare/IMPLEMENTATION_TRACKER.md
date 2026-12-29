@@ -77,7 +77,7 @@
 - [x] Classify original Express middleware into reusable policy, Worker-native replacement and runtime-test-required groups in `cloudflare/MIDDLEWARE_RUNTIME_AUDIT.md`.
 - [ ] Validate streaming request and response behavior, cancellation and error propagation.
 - [x] Confirm synchronous DB initialization and process bootstrap remain outside the isolated Express bridge and production Worker entrypoint.
-- [ ] Add a local Worker test command and a minimal smoke test.
+- [x] Add a focused Worker-facing Vitest command and a SQLite-backed route/auth integration harness; actual Wrangler smoke tests remain pending.
 - [x] Inventory Node process lifecycle, boot-time work and scheduled jobs that must move to Cron/Queues or remain local-only in `cloudflare/MIDDLEWARE_RUNTIME_AUDIT.md`.
 - [ ] Record runtime compatibility failures with exact package/API and reproduction after the Worker bridge is runnable.
 
@@ -87,7 +87,7 @@
 - [x] Configure SPA fallback for deep links.
 - [x] Configure Worker-first routing for health, admin, API and protocol paths.
 - [x] Remove the embedded MVP dashboard from the root production path.
-- [~] Port original dashboard authentication contract — added `/api/auth/status`, `/setup`, `/login`, `/logout`, and `/me` with Bearer-token session responses and D1-backed token hashes; added the email migration, corrected login handler/email validation, aligned `/status` and setup response fields/status, and require the `SETUP_CODE` Worker secret for public first-run setup. Still pending browser integration, durable lockout/rate-limit parity, password/email changes, reset flows, OIDC, desktop session behavior and runtime verification.
+- [~] Port original dashboard authentication contract — status/setup/login/logout/me, email/password changes and one-time password reset are implemented with D1-backed sessions, throttling and recovery state. Browser integration, OIDC, desktop session behavior and D1 runtime verification remain.
 - [ ] Verify asset serving with Wrangler locally (not yet run; CI validation is deferred).
 - [~] Make missing `/api/*`, `/v1beta/*`, and `/mcp/*` routes fail explicitly as JSON `501 not_implemented` instead of incorrectly receiving SPA `index.html`; full original dashboard `/api/*` contract remains unimplemented.
 
@@ -119,6 +119,16 @@
 - [x] Define explicit fallback classification for HTTP 408, 425, 429 and 5xx responses.
 - [x] Add source-level golden fixtures for request variants, response headers/body streaming and fallback classification.
 - [ ] Execute the golden fixtures and Worker typecheck in a runnable checkout.
+### Small checklist 2.6 — Worker route and auth integration harness
+- [x] Add an in-memory SQLite adapter implementing the D1 statement/batch surface used by the Worker.
+- [x] Add Worker handler tests for setup-code enforcement and disabling the legacy setup bypass.
+- [x] Add Worker handler tests for dashboard login throttling and `Retry-After` behavior.
+- [x] Add Worker handler tests for email/password changes, reauthentication lockout and session invalidation.
+- [x] Add Worker handler tests for one-time password reset, code consumption and re-login.
+- [x] Add Worker handler tests for model list/detail, duplicate aliases and priority selection.
+- [x] Add Worker handler tests for upstream model rewriting, response metadata, transient fallback and immediate client errors.
+- [x] Add a focused `test:cloudflare-worker` package script.
+- [ ] Execute the Worker integration suite and run the same flows in Wrangler/D1.
 ## Main objective 3 — Decide and implement persistent storage
 
 **Outcome:** One primary data architecture with full schema parity and safe migration.
@@ -333,14 +343,14 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 **Current main objective:** Main objective 2 — build the Cloudflare runtime shell and preserve the original GUI.
 **Current small checklist:** 2.5 — OpenAI-compatible Worker wire contract (source implementation and golden fixtures are committed; runnable Vitest/Worker typecheck remains pending). The 67-entry registered migration inventory (plus one imported-but-unregistered migration candidate), 17-table baseline schema manifest, machine-readable historical catalog manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, detailed routing/persistence runtime audit, dashboard first-pass map, shared dashboard component API audit, the 124-call-site provider platform map, the provider registry identity test, and the expanded Keys/Media/Analytics/Playground child API scan are committed. Remaining work includes provider golden fixtures, deeper transitive dependency completion, the remaining page-child component tree and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
-**Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 67 registered migration modules enumerated and first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`; hosted provider Fetch transport added and integrated into MVP chat inference with URL policy, redirect rejection, response-header deadline and stream-stall watchdog; the Worker OpenAI-compatible request/response contract, safe headers, transient fallback policy and source-level golden fixtures are now added. Durable D1 dashboard login throttling and model alias deduplication/retrieval are also implemented at source level. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
+**Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 67 registered migration modules enumerated and first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`; hosted provider Fetch transport added and integrated into MVP chat inference with URL policy, redirect rejection, response-header deadline and stream-stall watchdog; the Worker OpenAI-compatible request/response contract, safe headers, transient fallback policy, source-level golden fixtures and SQLite-backed route/auth integration tests are now added. Durable D1 dashboard login throttling and model alias deduplication/retrieval are also implemented at source level. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
-**Next task:** run the new transport tests and Worker typecheck in a network-enabled checkout, then run the OpenAI-compatible golden fixtures and Worker typecheck; continue with original provider adapter parity. The provider registry, transport and OpenAI-compatible golden tests remain source-level only where execution is unavailable. The shared shell API audit is complete; page components still need transitive endpoint reconciliation. The historical catalog manifest is committed, the source provider registry has 124 registration call sites mapped in `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`, and the source registry count is 67 registered migrations plus one imported-but-unregistered candidate. Routing/persistence and provider transport runtime boundaries are documented in their audit files. Worker middleware/runtime tests, the provider registry test, the new transport test suite and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
+**Next task:** run the new transport tests and Worker typecheck in a network-enabled checkout, then run `npm run test:cloudflare-worker -w server` and the Worker typecheck in a runnable checkout; continue with original provider adapter parity. The provider registry, transport and OpenAI-compatible golden tests remain source-level only where execution is unavailable. The shared shell API audit is complete; page components still need transitive endpoint reconciliation. The historical catalog manifest is committed, the source provider registry has 124 registration call sites mapped in `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`, and the source registry count is 67 registered migrations plus one imported-but-unregistered candidate. Routing/persistence and provider transport runtime boundaries are documented in their audit files. Worker middleware/runtime tests, the provider registry test, the new transport test suite and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
 **No production deployment has been attempted.**
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 91/217 checklist items (41.9%).
+- **Completed:** 100/226 checklist items (44.2%).
 - **In progress:** 11.
 - **Not started:** 113.
 - **Blocked:** 1.
