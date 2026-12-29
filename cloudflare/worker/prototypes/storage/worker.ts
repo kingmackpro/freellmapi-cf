@@ -46,10 +46,7 @@ export default {
         const rolledBack = await store.verifyAtomicRollback(tenantId, "rollback-" + suffix, now);
         return json({ backend: "d1", operation, rolledBack, durationMs: performance.now() - started });
       }
-      if (operation === "atomic-rollback") {
-      const rolledBack = await store.verifyAtomicRollback("rollback-" + suffix, now);
-      return json({ backend: "do", operation, rolledBack, durationMs: performance.now() - started });
-    }
+
     if (operation === "cooldown-race") {
         const count = Number.isInteger(input.concurrency) ? Math.min(100, Math.max(1, Number(input.concurrency))) : 20;
         const claims = await Promise.all(Array.from({ length: count }, () =>
@@ -75,6 +72,10 @@ export default {
 
     const id = env.TENANT_STORAGE.idFromName(tenantId);
     const store = env.TENANT_STORAGE.get(id);
+    if (operation === "atomic-rollback") {
+      const rolledBack = await store.verifyAtomicRollback("rollback-" + suffix, now);
+      return json({ backend: "do", operation, rolledBack, durationMs: performance.now() - started });
+    }
     if (operation === "cooldown-race") {
       const count = Number.isInteger(input.concurrency) ? Math.min(100, Math.max(1, Number(input.concurrency))) : 20;
       const claims = await Promise.all(Array.from({ length: count }, () =>
