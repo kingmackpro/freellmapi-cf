@@ -87,7 +87,7 @@ Default profile bootstrap is conditional. Existing profile rows, priorities, ena
 
 ## Verification still open
 
-- [ ] Extract exact model seed and catalog stage row counts and identities into a versioned catalog manifest.
+- [x] Extract exact historical baseline model seed and catalog-stage tuple identities into `cloudflare/catalog/baseline-catalog-manifest.json` (25 initial chat rows, 25 model migration stages, 12 embedding rows).
 - [ ] Compare the current catalog sync data model and publication process with the baseline seed.
 - [ ] Build a sanitized fixture with operator-modified fallback priorities, profiles, settings, quirks and custom endpoints; prove the import preserves them.
 - [ ] Verify repeated migration/import execution is idempotent.
