@@ -675,6 +675,75 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).model).toBe('vendor/embed-b');
   });
 
+  it('serves OpenAI Responses JSON through the configured chat provider', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Responses Provider', 'responses-alias', 'vendor/responses-model', 10);
+    const clientKey = await createClientKey(adminToken);
+    const upstreamBody = JSON.stringify({
+      id: 'chatcmpl_responses',
+      object: 'chat.completion',
+      created: 123,
+      model: 'vendor/responses-model',
+      choices: [{ message: { role: 'assistant', content: 'A Responses answer.' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 6, completion_tokens: 3, total_tokens: 9 },
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(upstreamBody, { headers: { 'content-type': 'application/json' } }),
+    );
+    const response = await call('/v1/responses', 'POST', {
+      model: 'responses-alias',
+      instructions: 'Be concise.',
+      input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hello' }] }],
+      max_output_tokens: 80,
+      stream: false,
+    }, clientKey, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      object: 'response',
+      status: 'completed',
+      output_text: 'A Responses answer.',
+      usage: { input_tokens: 6, output_tokens: 3, total_tokens: 9 },
+    });
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({
+      model: 'vendor/responses-model',
+      messages: [
+        { role: 'system', content: 'Be concise.' },
+        { role: 'user', content: 'hello' },
+      ],
+      max_tokens: 80,
+      stream: false,
+    });
+  });
+
+  it('serves OpenAI Responses text streaming as Responses SSE events', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Responses Streaming Provider', 'responses-stream', 'vendor/responses-stream', 10);
+    const clientKey = await createClientKey(adminToken);
+    const sse = [
+      'data: {"id":"chatcmpl_stream","created":1,"model":"vendor/responses-stream","choices":[{"delta":{"content":"hello"},"finish_reason":null}]}',
+      '',
+      'data: {"id":"chatcmpl_stream","created":1,"model":"vendor/responses-stream","choices":[{"delta":{},"finish_reason":"stop"}]}',
+      '',
+      'data: [DONE]',
+      '',
+    ].join('\n');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(sse, {
+      headers: { 'content-type': 'text/event-stream' },
+    }));
+    const response = await call('/v1/responses', 'POST', {
+      model: 'responses-stream',
+      input: 'hello',
+      stream: true,
+    }, clientKey, env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/event-stream');
+    const text = await response.text();
+    expect(text).toContain('event: response.created');
+    expect(text).toContain('event: response.output_text.delta');
+    expect(text).toContain('"delta":"hello"');
+    expect(text).toContain('event: response.completed');
+  });
+
   it('routes OpenAI-compatible moderation requests with model rewriting and fallback', async () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'Moderation Provider', 'moderation-alias', 'vendor/moderation-v2', 10);
