@@ -210,5 +210,59 @@ class DashboardLoginLimitSqlTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(row, (1, None))
 
+
+class DashboardPasswordResetSqlTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.executescript("""
+          CREATE TABLE dashboard_admins(id INTEGER PRIMARY KEY, password_salt TEXT, password_hash TEXT);
+          CREATE TABLE dashboard_sessions(token_hash TEXT PRIMARY KEY);
+          CREATE TABLE dashboard_password_resets(
+            id INTEGER PRIMARY KEY CHECK(id=1), code_hash TEXT, expires_at INTEGER,
+            last_requested_at INTEGER NOT NULL
+          );
+          INSERT INTO dashboard_admins VALUES(1, 'old-salt', 'old-hash');
+          INSERT INTO dashboard_sessions VALUES('session-a');
+          INSERT INTO dashboard_sessions VALUES('session-b');
+          INSERT INTO dashboard_password_resets VALUES(1, 'valid-code-hash', 1800000900000, 1800000000000);
+        """)
+        self.now = 1_800_000_000_000
+
+    def tearDown(self):
+        self.db.close()
+
+    def consume_reset(self, supplied_hash):
+        with self.db:
+            updated = self.db.execute("""
+              UPDATE dashboard_admins SET password_salt=?, password_hash=?
+              WHERE id=1 AND EXISTS (
+                SELECT 1 FROM dashboard_password_resets
+                WHERE id=1 AND code_hash=? AND expires_at>?
+              )
+            """, ("new-salt", "new-hash", supplied_hash, self.now)).rowcount
+            self.db.execute("""
+              DELETE FROM dashboard_sessions WHERE EXISTS (
+                SELECT 1 FROM dashboard_password_resets
+                WHERE id=1 AND code_hash=? AND expires_at>?
+              )
+            """, (supplied_hash, self.now))
+            self.db.execute(
+                "DELETE FROM dashboard_password_resets WHERE id=1 AND code_hash=? AND expires_at>?",
+                (supplied_hash, self.now),
+            )
+        return updated
+
+    def test_valid_reset_changes_password_invalidates_sessions_and_consumes_code(self):
+        self.assertEqual(self.consume_reset("valid-code-hash"), 1)
+        self.assertEqual(self.db.execute("SELECT password_hash FROM dashboard_admins WHERE id=1").fetchone()[0], "new-hash")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM dashboard_sessions").fetchone()[0], 0)
+        self.assertIsNone(self.db.execute("SELECT 1 FROM dashboard_password_resets WHERE id=1").fetchone())
+
+    def test_invalid_reset_does_not_change_password_or_delete_sessions(self):
+        self.assertEqual(self.consume_reset("wrong-code-hash"), 0)
+        self.assertEqual(self.db.execute("SELECT password_hash FROM dashboard_admins WHERE id=1").fetchone()[0], "old-hash")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM dashboard_sessions").fetchone()[0], 2)
+        self.assertIsNotNone(self.db.execute("SELECT 1 FROM dashboard_password_resets WHERE id=1").fetchone())
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
