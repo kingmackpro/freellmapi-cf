@@ -79,3 +79,12 @@ export function createOpenAICompatibleResponse(
     headers,
   });
 }
+
+/**
+ * Statuses that should move to the next configured provider. Client/request
+ * errors are returned immediately; transient overload, rate limiting and
+ * gateway failures may succeed on another provider in the same alias pool.
+ */
+export function shouldFallbackToNextProvider(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || status >= 500 && status <= 599;
+}
