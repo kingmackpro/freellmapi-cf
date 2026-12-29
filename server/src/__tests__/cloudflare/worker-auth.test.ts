@@ -262,6 +262,47 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect((await emptyCatalog.json() as { data: unknown[] }).data).toHaveLength(0);
   });
 
+  it('checks provider health and discovers models without exposing credentials', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Catalog Provider', 'catalog-model', 'vendor/catalog-model', 10);
+    const providers = await call('/admin/providers', 'GET', undefined, adminToken, env);
+    const rows = await providers.json() as { data: Array<{ id: number }> };
+    const providerId = rows.data[0].id;
+    const catalog = JSON.stringify({
+      data: [
+        { id: 'vendor/catalog-model', object: 'model', owned_by: 'Vendor' },
+        { id: 'vendor/another-model', object: 'model', owned_by: 'Vendor' },
+      ],
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(catalog, { headers: { 'content-type': 'application/json' } }),
+    );
+    const health = await call('/admin/providers/' + providerId + '/health', 'GET', undefined, adminToken, env);
+    expect(health.status).toBe(200);
+    expect(await health.json()).toMatchObject({ providerId, status: 'healthy', httpStatus: 200, modelCount: 2 });
+    const models = await call('/admin/providers/' + providerId + '/models', 'GET', undefined, adminToken, env);
+    expect(await models.json()).toMatchObject({
+      providerId,
+      data: [{ id: 'vendor/catalog-model', name: 'vendor/catalog-model', owned_by: 'Vendor' }],
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[0][1]?.headers).toMatchObject({ authorization: 'Bearer upstream-secret' });
+    const detail = await call('/admin/providers/' + providerId, 'GET', undefined, adminToken, env);
+    expect(await detail.text()).not.toContain('upstream-secret');
+  });
+
+  it('reports provider authentication failures as unhealthy without leaking credentials', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Invalid Provider', 'invalid-model', 'vendor/invalid', 10);
+    const providers = await call('/admin/providers', 'GET', undefined, adminToken, env);
+    const providerId = ((await providers.json()) as { data: Array<{ id: number }> }).data[0].id;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"error":"invalid key"}', {
+      status: 401, headers: { 'content-type': 'application/json' },
+    }));
+    const health = await call('/admin/providers/' + providerId + '/health', 'GET', undefined, adminToken, env);
+    expect(await health.json()).toMatchObject({ status: 'unhealthy', httpStatus: 401 });
+  });
+
   it('rejects local or non-HTTPS provider endpoints before persistence', async () => {
     const adminToken = await setup();
     const rejected = await call('/admin/providers', 'POST', {
