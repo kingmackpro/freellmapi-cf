@@ -12,6 +12,14 @@ export interface PrototypeRequestLog {
 export class D1StoragePrototype {
   constructor(private readonly db: D1Database) {}
 
+  /** Three related writes committed atomically by D1.batch(). */
+  async putBundle(tenantId: string, credential: PrototypeCredential, model: PrototypeModel, settingKey: string, settingValue: unknown, updatedAt: number): Promise<void> {
+    await this.db.batch([
+      this.db.prepare(`INSERT INTO prototype_provider_credentials (tenant_id, credential_id, encrypted_value, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(tenant_id, credential_id) DO UPDATE SET encrypted_value = excluded.encrypted_value, updated_at = excluded.updated_at`).bind(tenantId, credential.id, credential.encryptedValue, credential.updatedAt),
+      this.db.prepare(`INSERT INTO prototype_models (tenant_id, model_id, provider_id, config_json, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(tenant_id, model_id) DO UPDATE SET provider_id = excluded.provider_id, config_json = excluded.config_json, updated_at = excluded.updated_at`).bind(tenantId, model.id, model.providerId, JSON.stringify(model.config), model.updatedAt),
+      this.db.prepare(`INSERT INTO prototype_settings (tenant_id, setting_key, value_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(tenant_id, setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`).bind(tenantId, settingKey, JSON.stringify(settingValue), updatedAt),
+    ]);
+  }
   async putCredential(tenantId: string, value: PrototypeCredential): Promise<void> {
     await this.db.prepare(`
       INSERT INTO prototype_provider_credentials (tenant_id, credential_id, encrypted_value, updated_at)
