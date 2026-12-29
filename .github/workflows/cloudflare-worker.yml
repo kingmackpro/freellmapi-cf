@@ -2,9 +2,11 @@ name: Cloudflare Worker validation
 
 on:
   push:
-    branches: [main]
+    branches: [main, cloudflare/worker-validation]
     paths:
       - "cloudflare/worker/**"
+      - "cloudflare/worker/prototypes/**"
+      - "cloudflare/scripts/**"
       - "server/src/__tests__/cloudflare/**"
       - "server/src/__tests__/providers/**"
       - "server/src/providers/**"
