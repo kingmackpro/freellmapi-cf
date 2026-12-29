@@ -25,6 +25,7 @@
 - [x] Map all 28 route modules to their mount paths, authentication boundaries, rate limits and direct dependency families in `cloudflare/ROUTE_MOUNT_MAP.md`.
 - [x] Map each route's direct service, DB, provider and runtime imports and propose repository-domain boundaries in `cloudflare/ROUTE_SERVICE_DEPENDENCY_MAP.md`.
 - [x] Map persistence and concurrency responsibilities for router, provider quota, rate limits, custom endpoints, model state, idempotency, cache, request logging and DB bootstrap in `cloudflare/CORE_SERVICE_PERSISTENCE_AUDIT.md`.
+- [x] Extract detailed rate-limit windows, provider caps, in-flight leases, cooldown provenance, quota observation transactions and completed-response idempotency semantics in `cloudflare/RATE_LIMIT_QUOTA_SEMANTICS.md`.
 - [~] Trace service internals to concrete query/transaction sites and transitive Node dependencies.
 - [x] Enumerate all 44 provider registrations, adapter classes and shared transport runtime assumptions in `cloudflare/PROVIDER_TRANSPORT_INVENTORY.md`.
 - [~] Complete provider-by-provider request/response/streaming/capability/validation fixtures and transitive Node dependency audit.
@@ -39,7 +40,8 @@
 - [x] Map React Router screens and page-level literal API paths in `cloudflare/DASHBOARD_SCREEN_MAP.md`.
 - [x] Map AuthGate, settings dialog, provider-key dialogs, backup flows, client profiles, premium and Playground conversation APIs in `cloudflare/DASHBOARD_SHARED_API_MAP.md`.
 - [~] Scan remaining shared components and page child components for dynamic/indirect API calls.
-- [~] Classify hosted versus local-only behavior for backups, local self-update, proxy/SOCKS settings, local Ollama, scheduler jobs and dashboard features in `cloudflare/MIDDLEWARE_RUNTIME_AUDIT.md`, `cloudflare/PROVIDER_TRANSPORT_INVENTORY.md` and `cloudflare/DASHBOARD_SHARED_API_MAP.md`; finish a consolidated scope matrix.
+- [x] Create a consolidated hosted Worker/local companion feature matrix in `cloudflare/HOSTED_LOCAL_SCOPE_MATRIX.md`.
+- [~] Resolve the open product decisions for local Ollama/Docker companion support, outbound HTTP/SOCKS proxy support and desktop/CLI relationship to the hosted API.
 
 **Small checklist status:** IN PROGRESS — baseline migration/schema/seed behavior, route mounts, direct service dependencies, provider registrations, middleware lifecycle and first-pass dashboard screen/API map are documented. Transitive service/repository tracing, full shared-client API discovery, provider fixtures, catalog identity extraction, scanner execution and hosted-scope classification remain open.
 
@@ -258,7 +260,7 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 ## Current execution pointer
 
 **Current main objective:** Main objective 1 — establish the baseline and full migration inventory.
-**Current small checklist:** 1.2 — automated and feature-level inventory. The 33-module migration inventory, 17-table baseline schema manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, dashboard first-pass map, 44-provider transport inventory and middleware/process-lifecycle audit are committed. Remaining work is exact catalog identity extraction, deeper query/transaction tracing, provider fixtures, remaining shared-component API discovery and a consolidated hosted-scope matrix. Storage remains a separate open decision pending D1/DO runtime evidence.
+**Current small checklist:** 1.2 — automated and feature-level inventory. The 33-module migration inventory, 17-table baseline schema manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, dashboard first-pass map, 44-provider transport inventory and middleware/process-lifecycle audit are committed. Remaining work is exact catalog identity extraction, deeper query/transaction tracing, provider fixtures, remaining shared-component API discovery and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
 **Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 33 original migration modules enumerated and the 32 incremental modules first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
 **Next task:** extract catalog seed identities and model-stage effects into machine-readable data, then inspect provider quota and cooldown SQL paths in detail. Finish shared dashboard API discovery and hosted-scope classification. Worker middleware/runtime tests and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
@@ -266,7 +268,7 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 30/151 checklist items (19.9%).
+- **Completed:** 32/153 checklist items (20.9%).
 - **In progress:** 12.
 - **Not started:** 107.
 - **Blocked:** 1.
