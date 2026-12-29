@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Platform } from '@freellmapi/shared/types.js';
 import { getAllProviders, getProvider, resolveProvider } from './index.js';
 
 describe('provider registry identity', () => {
@@ -29,7 +30,7 @@ describe('provider registry identity', () => {
       '60db',
       'custom',
     ]) {
-      expect(platformIds.has(platform as never), `expected ${platform} to be registered`).toBe(true);
+      expect(platformIds.has(platform as Platform), `expected ${platform} to be registered`).toBe(true);
     }
   });
 
