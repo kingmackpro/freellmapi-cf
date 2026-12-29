@@ -91,7 +91,7 @@ export class TenantStoragePrototype extends DurableObject<{}> {
         this.ctx.storage.sql.exec("INSERT INTO models (model_id, provider_id, config_json, updated_at) VALUES (?, ?, ?, ?)", `rollback-${id}`, id, "not-json", now);
       });
     } catch {
-      return this.getCredential(id) === null;
+      return (await this.getCredential(id)) === null;
     }
     return false;
   }
