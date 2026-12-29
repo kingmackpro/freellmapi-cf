@@ -1,3 +1,4 @@
+import { DASHBOARD_HTML } from "./dashboard.js";
 import { fetchProviderWithHeaderTimeout, normalizeHostedProviderBaseUrl } from "./provider-transport.js";
 import { buildOpenAICompatibleRequest, createOpenAICompatibleResponse, shouldFallbackToNextProvider } from "./openai-compatible.js";
 import { providerCooldownMs } from "./provider-cooldown.js";
@@ -1341,6 +1342,9 @@ export default {
       let model: string;
       try { model = decodeURIComponent(geminiRoute[1]); } catch { return geminiError("Invalid model identifier"); }
       return geminiGenerateContent(request, env, model, geminiRoute[2] === "streamGenerateContent");
+    }
+    if (url.pathname === "/admin" || url.pathname === "/admin/") {
+      return new Response(DASHBOARD_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     if (url.pathname.startsWith("/admin/")) return adminRoute(request, env, url);
 
