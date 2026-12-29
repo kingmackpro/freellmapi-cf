@@ -367,6 +367,10 @@
 - [x] Explicitly reject thinking configuration and streaming tool-use requests that are not yet faithfully supported.
 - [x] Add pure request/response/error/SSE fixtures and Worker route integration tests.
 - [ ] Validate with the official Anthropic SDK and actual Workers runtime.
+### Small checklist 6.1f — Gemini/Anthropic cross-origin client headers
+- [x] Allow `x-api-key`, `x-goog-api-key`, `anthropic-version` and `anthropic-beta` in CORS preflight.
+- [x] Allow PATCH and DELETE for authenticated dashboard administration.
+- [x] Add preflight route integration assertions for the supported protocol and admin headers/methods.
 ## Main objective 7 — Restore full dashboard/admin feature parity
 
 ### Small checklist 7.1 — Provider and model administration
@@ -458,7 +462,7 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 196/326 checklist items (60.1%).
+- **Completed:** 199/329 checklist items (60.5%).
 - **In progress:** 11.
 - **Not started:** 117.
 - **Blocked:** 1.
