@@ -146,7 +146,20 @@ export function buildChatBodyFromGemini(
   const choice = toolChoiceFromGemini(body.toolConfig);
   if (choice !== undefined) output.tool_choice = choice;
   if (generation.responseMimeType === "application/json") {
-    output.response_format = { type: "json_object" };
+    output.response_format = generation.responseSchema
+      ? { type: "json_schema", json_schema: { name: "gemini_response", schema: generation.responseSchema } }
+      : { type: "json_object" };
+  }
+  if (body.safetySettings !== undefined) {
+    throw new TypeError("Gemini safetySettings cannot be represented by the configured OpenAI-compatible upstream");
+  }
+  if (generation.thinkingConfig !== undefined) {
+    throw new TypeError("Gemini thinkingConfig is not yet supported by the chat compatibility route");
+  }
+  const calling = record(record(body.toolConfig)?.functionCallingConfig);
+  if (Array.isArray(calling?.allowedFunctionNames) && Array.isArray(output.tools)) {
+    const allowed = new Set(calling.allowedFunctionNames.filter((name): name is string => typeof name === "string"));
+    output.tools = (output.tools as Array<{ function: { name: string } }>).filter((tool) => allowed.has(tool.function.name));
   }
   return output;
 }
@@ -176,7 +189,9 @@ function candidateFromChoice(choice: unknown): JsonRecord {
   return {
     content: { role: "model", parts },
     index: typeof item.index === "number" ? item.index : 0,
-    finishReason: finishReason(item.finish_reason),
+    ...(item.finish_reason !== undefined && item.finish_reason !== null
+      ? { finishReason: finishReason(item.finish_reason) }
+      : {}),
   };
 }
 
@@ -222,9 +237,12 @@ export async function createGeminiResponse(response: Response): Promise<Response
       const nested = record(parsed?.error);
       if (typeof nested?.message === "string") message = nested.message;
     } catch { /* Keep the provider's plain-text diagnostic. */ }
+    const headers = new Headers(response.headers);
+    headers.set("content-type", "application/json; charset=utf-8");
+    headers.set("cache-control", "no-store");
     return new Response(JSON.stringify({
       error: { code: response.status, status: response.status >= 500 ? "INTERNAL" : "INVALID_ARGUMENT", message },
-    }), { status: response.status, headers: { "content-type": "application/json; charset=utf-8" } });
+    }), { status: response.status, headers });
   }
 
   if (response.headers.get("content-type")?.includes("text/event-stream")) {
@@ -275,8 +293,11 @@ export async function createGeminiResponse(response: Response): Promise<Response
   }
 
   const raw = await response.json();
+  const headers = new Headers(response.headers);
+  headers.set("content-type", "application/json; charset=utf-8");
+  headers.set("cache-control", "no-store");
   return new Response(JSON.stringify(geminiResponseFromChat(raw)), {
     status: response.status,
-    headers: { "content-type": "application/json; charset=utf-8" },
+    headers,
   });
 }
