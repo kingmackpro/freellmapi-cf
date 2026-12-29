@@ -237,3 +237,27 @@ hashes, disabling/re-enabling, relabeling and revoking a key. Provider records c
 fallback order follow the updated priority. These controls are an MVP admin
 surface, not replacements for the original dashboard's `/api/keys` and
 provider-health workflows.
+
+
+### Durable provider cooldowns
+
+Migration `0007_provider_cooldowns.sql` adds one shared cooldown record per
+configured provider credential. Both chat completions and OpenAI-compatible
+embeddings consult this state before making an upstream request, so a rate
+limited provider is skipped across later Worker requests and isolates rather
+than being retried immediately on every call. Successful traffic clears that
+provider's cooldown.
+
+The policy honors standard `Retry-After` delta-seconds and HTTP-date values,
+then checks common structured body hints such as `retry_after` and protobuf
+`retryDelay`. Untrusted delays are clamped to 24 hours. When no explicit hint
+exists, bounded defaults are used for 408/425, 429 and 5xx. Cooldown records
+store only the HTTP status and a generic reason, never upstream error bodies,
+prompts or credentials. If every configured provider is cooling down, the
+Worker returns 503 with the earliest `Retry-After`.
+
+Unit fixtures cover parsing and clamping; a route integration fixture covers
+429 cooldown persistence and backup selection. These tests remain unexecuted
+until a runnable checkout is available. This is an initial provider-level
+cooldown foundation; original per-key/model quotas, concurrency leases,
+daily budgets, cooldown ladders and quota provenance are not yet ported.
