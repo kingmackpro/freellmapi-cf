@@ -327,6 +327,42 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(await response.text()).toBe(upstreamBody);
   });
 
+  it('serves legacy /v1/completions through the configured chat provider', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Legacy Completion Provider', 'legacy-model', 'vendor/legacy-model', 10);
+    const clientKey = await createClientKey(adminToken);
+    const upstreamBody = JSON.stringify({
+      id: 'chatcmpl_legacy',
+      object: 'chat.completion',
+      created: 123,
+      model: 'vendor/legacy-model',
+      choices: [{ index: 0, message: { role: 'assistant', content: 'A short answer.' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 4, completion_tokens: 3, total_tokens: 7 },
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(upstreamBody, { headers: { 'content-type': 'application/json' } }),
+    );
+    const response = await call('/v1/completions', 'POST', {
+      model: 'legacy-model',
+      prompt: 'Give me a short answer.',
+      max_tokens: 40,
+      temperature: 0.2,
+    }, clientKey, env);
+    expect(response.status).toBe(200);
+    const body = await response.json() as {
+      object: string; choices: Array<{ text: string; finish_reason: string }>;
+    };
+    expect(body.object).toBe('text_completion');
+    expect(body.choices[0]).toMatchObject({ text: 'A short answer.', finish_reason: 'stop' });
+    const sent = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
+    expect(sent).toMatchObject({
+      model: 'vendor/legacy-model',
+      messages: [{ role: 'user', content: 'Give me a short answer.' }],
+      max_tokens: 40,
+      temperature: 0.2,
+    });
+  });
+
   it('routes OpenAI-compatible embeddings and preserves dimensions/encoding options', async () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'Embedding Provider', 'embed-model', 'vendor/embed-v2', 10);
