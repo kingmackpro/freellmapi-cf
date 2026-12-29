@@ -3,6 +3,8 @@ export interface Env {
   ASSETS: Fetcher;
   ADMIN_TOKEN?: string;
   CREDENTIAL_ENCRYPTION_KEY?: string;
+  /** One-time code required for public first-run account creation. */
+  SETUP_CODE?: string;
 }
 
 type ProviderRow = {
@@ -161,8 +163,12 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
   if (url.pathname === "/api/auth/setup" && request.method === "POST") {
     const existing = await env.DB.prepare("SELECT id FROM dashboard_admins WHERE id = 1").first();
     if (existing) return error("Setup already completed. Use login instead.", 409, "setup_complete");
-    let input: { email?: unknown; password?: unknown };
-    try { input = await request.json() as { email?: unknown; password?: unknown }; } catch { return error("Invalid JSON"); }
+    let input: { email?: unknown; password?: unknown; setupCode?: unknown };
+    try { input = await request.json() as { email?: unknown; password?: unknown; setupCode?: unknown }; } catch { return error("Invalid JSON"); }
+    if (!env.SETUP_CODE) return error("Remote setup is disabled until the SETUP_CODE Worker secret is configured.", 503, "setup_unavailable");
+    if (typeof input.setupCode !== "string" || input.setupCode.length !== env.SETUP_CODE.length || !equalBytes(new TextEncoder().encode(input.setupCode), new TextEncoder().encode(env.SETUP_CODE))) {
+      return error("Enter the setup code configured by the server operator.", 403, "setup_code_required");
+    }
     const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error("A valid email is required");
     if (typeof input.password !== "string" || input.password.length < 8) return error("Password must be at least 8 characters");
