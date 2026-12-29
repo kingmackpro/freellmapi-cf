@@ -17,6 +17,8 @@ Wrangler serves `../../client/dist` through Workers Static Assets. SPA deep link
 
 **Parity warning:** the original React dashboard is now the asset target, but its existing `/api/*` endpoints have not yet been fully implemented by this Worker. The old minimal dashboard HTML is no longer the root UI. Do not treat the original dashboard as fully functional on Cloudflare until the admin API parity checklist is complete.
 
+The client currently derives its API base from Vite `BASE_URL` (normally `/`) and sends its dashboard token as a Bearer token from browser `localStorage`. The current Worker MVP instead exposes `/admin/*` routes and an HttpOnly `flc_session` cookie. These are not yet compatible auth contracts. Unported `/api/*`, `/v1beta/*`, and `/mcp/*` paths now return an explicit JSON `501 not_implemented` response rather than falling through to the SPA HTML; this is diagnostic behavior, not API support.
+
 Open the Worker root URL after the client build and deployment. On first visit, create a dashboard password (12+ characters). The first successful setup permanently claims the dashboard. **Protect a public Worker with Cloudflare Access before first setup if possible**: otherwise, the first person to reach the uninitialized setup page can claim it.
 
 The dashboard includes:
@@ -38,6 +40,10 @@ The dashboard includes:
 - `POST /admin/import-config`
 
 Each configured provider must expose an OpenAI-compatible `/chat/completions` endpoint.
+
+## CI checks
+
+`.github/workflows/cloudflare-shell.yml` builds the original React dashboard, checks that `client/dist/index.html` exists, installs the Worker package dependencies, and runs the Worker TypeScript check. It does not deploy or require Cloudflare credentials. Wrangler local asset-serving behavior still needs a separate smoke test.
 
 ## Deploy
 
