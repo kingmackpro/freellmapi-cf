@@ -444,7 +444,6 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
       .bind(codeHash, now + 15 * 60 * 1000, now).run();
     if (saved.meta.changes > 0) {
       console.info("[FreeLLMAPI] Password-reset code: " + code);
-      if (admin.email) console.info("[FreeLLMAPI] Account email: " + admin.email);
       console.info("[FreeLLMAPI] Enter this code on the reset form within 15 minutes.");
     }
     return json({ success: true });
