@@ -411,3 +411,19 @@ The Worker normalizes common versionless OpenAI paths (`/chat/completions`,
 `/messages`) to their `/v1` equivalents, and removes one duplicated
 `/v1/v1/` or `/v1beta/v1beta/` prefix. The dashboard's `/models` browser
 route is deliberately not rewritten, so the React SPA route remains intact.
+
+## Local SQL smoke checks
+
+From the repository root, run:
+
+```sh
+python3 cloudflare/worker/prototypes/storage/sqlite-smoke-test.py
+python3 cloudflare/scripts/test-worker-d1-migrations.py
+```
+
+The first command checks the storage/auth SQL semantics fixtures. The second
+applies the real Worker D1 migrations in order to an in-memory SQLite database
+and exercises the migrated client RPM UPSERT. These checks are dependency-free
+and run in GitHub Actions before npm installation. They catch migration and SQL
+regressions early, but they do **not** replace Wrangler/D1 runtime tests,
+Worker typechecking or the protocol regression suite.
