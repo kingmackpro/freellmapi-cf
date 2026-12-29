@@ -1,0 +1,234 @@
+# Cloudflare port — master task tracker
+
+**Working branch:** `main`  
+**Status legend:** `[x]` complete · `[ ]` not started · `[~]` in progress · `[!]` failed/blocked · `[?]` needs a decision  
+**Rule:** A parent objective is complete only when every required child task is complete or explicitly accepted as out of scope. Never mark a task complete based on a plan alone.
+
+## Main objective 1 — Establish the baseline and full migration inventory
+
+**Outcome:** A traceable inventory of the existing product and a task system for the port.
+
+### Small checklist 1.1 — Repository and architecture baseline
+- [x] Confirm the working branch is `main` and identify the current baseline commit.
+- [x] Count the main backend, frontend, provider, route, service, migration and test areas.
+- [x] Identify the original dashboard and its same-origin API contract.
+- [x] Identify major Node-only runtime assumptions: synchronous SQLite, filesystem persistence, process lifecycle, timers, native image processing and proxy agents.
+- [x] Write the architecture classification and ordered porting phases in `cloudflare/PORTING.md`.
+- [x] Create this master tracker with explicit status semantics.
+- [ ] Run an automated source-level runtime dependency scan and review its output.
+- [ ] Produce a route → service → repository dependency map.
+- [ ] Produce a provider transport/capability inventory.
+- [ ] Audit all 68 migration files for SQL features, schema changes and data effects.
+- [ ] Map every dashboard screen to its API dependencies.
+- [ ] Confirm hosted scope and explicitly classify local-only features.
+
+**Small checklist status:** PARTIALLY COMPLETE — baseline/documentation tasks complete; detailed automated inventories remain open.
+
+## Main objective 2 — Build the Cloudflare runtime shell and preserve the original GUI
+
+**Outcome:** The original React dashboard and backend HTTP routes run through a Worker entry point, with no deployment yet.
+
+### Small checklist 2.1 — Runtime compatibility spike
+- [ ] Add a dedicated Worker entry point and validate the supported Express HTTP bridge.
+- [ ] Identify middleware that works unchanged and middleware that needs replacement.
+- [ ] Validate streaming request and response behavior, cancellation and error propagation.
+- [ ] Confirm the current server's synchronous database initialization is isolated from the HTTP bridge.
+- [ ] Add a local Worker test command and a minimal smoke test.
+- [ ] Record compatibility failures with exact package/API and reproduction.
+
+### Small checklist 2.2 — Original React asset integration
+- [ ] Build the existing Vite client from the monorepo.
+- [ ] Configure Workers Static Assets to serve the generated client build.
+- [ ] Preserve SPA navigation and deep links.
+- [ ] Route `/api`, `/v1`, `/v1beta`, `/mcp` and auth callbacks to the backend.
+- [ ] Remove the embedded MVP dashboard from the production path (keep only if useful for isolated tests).
+- [ ] Verify browser API base URL, auth token behavior and refresh handling.
+
+### Small checklist 2.3 — Runtime shell quality gate
+- [ ] Worker typecheck passes.
+- [ ] Worker local dev starts.
+- [ ] Original dashboard loads from Worker assets.
+- [ ] One authenticated admin API smoke test passes.
+- [ ] One streaming API smoke test passes.
+- [ ] No local deployment secrets or database IDs are committed.
+
+## Main objective 3 — Decide and implement persistent storage
+
+**Outcome:** One primary data architecture with full schema parity and safe migration.
+
+### Small checklist 3.1 — Storage decision prototype
+- [ ] Prototype D1 async repository operations for keys, models and settings.
+- [ ] Prototype Durable Object SQLite for the same operations.
+- [ ] Test concurrent cooldown/idempotency claims.
+- [ ] Test request logging without holding a DB lock during provider streaming.
+- [ ] Compare code churn, correctness, latency, throughput and operational complexity.
+- [?] Select D1 or Durable Object SQLite as the primary source of truth.
+- [ ] Document why the rejected option is unsuitable.
+
+### Small checklist 3.2 — Schema and repository implementation
+- [ ] Port all required tables, indexes, constraints and relationships.
+- [ ] Convert all 68 migrations or create a validated equivalent migration history.
+- [ ] Replace synchronous DB methods with async repositories (if D1 is selected) or a well-defined DO storage boundary (if DO is selected).
+- [ ] Port transactions and multi-step state changes safely.
+- [ ] Add repository tests for all major entities.
+- [ ] Verify schema equivalence against the original SQLite schema.
+
+### Small checklist 3.3 — User data migration
+- [ ] Define a versioned export/import format.
+- [ ] Build a local migration utility for the original SQLite DB and configuration.
+- [ ] Decrypt original credentials locally using the user's original key.
+- [ ] Re-encrypt credentials using the Cloudflare Worker secret.
+- [ ] Preserve provider IDs, models, profiles, routing settings, usage and logs within the chosen retention scope.
+- [ ] Test import on a sanitized database copy.
+- [ ] Test rollback and restore before production use.
+
+## Main objective 4 — Port authentication, secrets and security
+
+### Small checklist 4.1 — Identity and sessions
+- [ ] Port setup, login, logout, password changes and session revocation.
+- [ ] Port OIDC and callback flows where supported.
+- [ ] Replace in-memory lockouts and reauthentication state with durable shared state.
+- [ ] Validate cookie, redirect and trusted-origin behavior.
+
+### Small checklist 4.2 — Security hardening
+- [ ] Store encryption master key and OIDC credentials as Worker secrets.
+- [ ] Implement safe key rotation and legacy ciphertext migration.
+- [ ] Prevent public first-visitor setup claims.
+- [ ] Add durable login/API rate limits.
+- [ ] Review CORS, CSP, CSRF, SSRF/egress validation and tenant boundaries.
+- [ ] Verify secret redaction in logs and errors.
+
+## Main objective 5 — Port provider transport, adapters and routing
+
+### Small checklist 5.1 — Shared transport and routing core
+- [ ] Port shared provider base and Fetch/Web Streams transport.
+- [ ] Port timeout, cancellation, retry-after and upstream error classification.
+- [ ] Port key selection, model scopes, routing scores and fallback chains.
+- [ ] Port concurrency, cooldown, quota and budget accounting.
+- [ ] Add parity tests against the Node implementation.
+
+### Small checklist 5.2 — Provider families
+- [ ] OpenAI-compatible providers.
+- [ ] Native Google/Gemini providers.
+- [ ] Native Anthropic providers.
+- [ ] Search and decision providers.
+- [ ] Embedding and reranking providers.
+- [ ] Image, audio, transcription and video providers.
+- [ ] Specialized/custom endpoints and non-standard transports.
+- [ ] Provider health checks, model discovery and quota polling.
+
+### Small checklist 5.3 — Network feature decisions
+- [ ] Prototype outbound HTTP proxy support.
+- [ ] Prototype required SOCKS proxy support or document an explicit hosted limitation.
+- [ ] Decide remote Ollama/local-network integration approach.
+- [ ] Validate provider egress and SSRF protection.
+
+## Main objective 6 — Port public APIs and streaming protocols
+
+### Small checklist 6.1 — Core inference APIs
+- [ ] OpenAI chat completions and models.
+- [ ] OpenAI Responses.
+- [ ] Anthropic Messages.
+- [ ] Gemini / v1beta.
+- [ ] Ollama-compatible APIs.
+- [ ] MCP Streamable HTTP.
+
+### Small checklist 6.2 — Additional API families
+- [ ] Embeddings and reranking.
+- [ ] Search and decision APIs.
+- [ ] Moderation.
+- [ ] Image/audio/video generation and transcription.
+- [ ] Compatibility aliases, doubled/missing v1 prefixes and legacy paths.
+
+### Small checklist 6.3 — Streaming and protocol quality
+- [ ] Preserve SSE and NDJSON framing.
+- [ ] Preserve upstream headers, error bodies and retry semantics.
+- [ ] Test first-token delay and long-running streams.
+- [ ] Test client cancellation and upstream abort.
+- [ ] Test large vision/tool-call payloads without unbounded buffering.
+
+## Main objective 7 — Restore full dashboard/admin feature parity
+
+### Small checklist 7.1 — Provider and model administration
+- [ ] Provider keys, reveal, edit, delete, import/export and health checks.
+- [ ] Model catalog, custom models, endpoint identity and capability overrides.
+- [ ] Model retirement/tombstones, provenance and catalog sync.
+- [ ] Profiles, client profiles, routing chains and fallback configuration.
+
+### Small checklist 7.2 — Operations and user-facing features
+- [ ] Settings, cache and compression.
+- [ ] Playground conversations, tool calls and attachments.
+- [ ] Request logs, attempts, analytics and usage.
+- [ ] Quota observations, budgets, rate limits and health.
+- [ ] Backups, restore and import/export.
+- [ ] Premium/license, docs, status and supported update workflows.
+
+### Small checklist 7.3 — UI workflow validation
+- [ ] Map all dashboard screens to their endpoints.
+- [ ] Test every enabled screen's read/write workflows.
+- [ ] Verify validation, errors, empty states and refresh behavior.
+- [ ] Hide or clearly label local-only functionality in hosted mode.
+
+## Main objective 8 — Port files and background operations
+
+### Small checklist 8.1 — R2 object storage
+- [ ] Store Playground attachments in R2 with content-hash deduplication.
+- [ ] Store backup archives and exports in R2.
+- [ ] Keep object metadata, ownership and retention state in the primary DB.
+- [ ] Validate large object uploads/downloads and access control.
+
+### Small checklist 8.2 — Scheduled and queued work
+- [ ] Port catalog sync to Cron/Queues.
+- [ ] Port provider health checks and model probes.
+- [ ] Port quota refresh and retention sweeps.
+- [ ] Make all consumers idempotent and retry-safe.
+- [ ] Add dead-letter and operational failure visibility.
+
+### Small checklist 8.3 — Image processing
+- [ ] Benchmark Workers-compatible WASM image processing or an approved service.
+- [ ] Preserve dimension, pixel-count, quality and transparency safeguards.
+- [ ] Keep pass-through behavior if optional image normalization fails.
+
+## Main objective 9 — Full validation and cutover readiness
+
+### Small checklist 9.1 — Parity and reliability
+- [ ] Run original Node tests that remain relevant.
+- [ ] Add Worker-specific tests and cross-runtime golden tests.
+- [ ] Validate every enabled provider family and API protocol.
+- [ ] Load-test concurrent requests, long streams and D1/DO throughput.
+- [ ] Test duplicate Queue delivery and Worker restarts.
+- [ ] Test backup/restore and data import on staging.
+
+### Small checklist 9.2 — Security and deployment readiness
+- [ ] Complete security review.
+- [ ] Validate limits and expected cost on the actual Cloudflare plan.
+- [ ] Rehearse rollback and data recovery.
+- [ ] Complete feature parity matrix with no unexplained gaps.
+- [ ] Prepare a separate production deployment plan.
+- [ ] Deploy only after explicit user approval.
+
+## Failed / blocked items
+
+No implementation task has been marked failed yet. A task is marked `[!]` only after an actual attempt produces a reproducible blocker. Record the reason, evidence, impact, workaround and next action here.
+
+| Task | Status | Evidence / reason | Next action |
+|---|---|---|---|
+| None recorded | — | — | — |
+
+## Future changes / decisions register
+
+| ID | Change or decision | Trigger | Status |
+|---|---|---|---|
+| FC-001 | Choose D1 async repositories versus SQLite Durable Objects | Storage prototype results | Open |
+| FC-002 | Decide hosted local-Ollama access via companion agent/tunnel | Network feature prototype | Open |
+| FC-003 | Decide outbound SOCKS/HTTP proxy support boundary | Egress prototype | Open |
+| FC-004 | Decide image processing implementation | WASM/service benchmark | Open |
+| FC-005 | Confirm Cloudflare plan and throughput target | Deployment sizing | Open |
+
+## Current execution pointer
+
+**Current main objective:** Main objective 1 — baseline and inventory.  
+**Current small checklist:** 1.1 — repository and architecture baseline.  
+**Completed in this pass:** repository/architecture baseline, counts, initial classification, porting plan and tracker.  
+**Next task:** run the automated runtime dependency scan, then continue the route/provider/migration inventories.  
+**No production deployment has been attempted.**
