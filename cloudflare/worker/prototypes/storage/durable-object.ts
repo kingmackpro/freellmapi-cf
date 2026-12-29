@@ -12,25 +12,12 @@ function encodeJson(value: unknown): string {
 export class TenantStoragePrototype extends DurableObject<{}> {
   constructor(ctx: DurableObjectState, env: {}) {
     super(ctx, env);
-    ctx.storage.sql.exec(`
-      CREATE TABLE IF NOT EXISTS provider_credentials (
-        credential_id TEXT PRIMARY KEY, encrypted_value TEXT NOT NULL, updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS models (
-        model_id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, config_json TEXT NOT NULL CHECK (json_valid(config_json)), updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS settings (
-        setting_key TEXT PRIMARY KEY, value_json TEXT NOT NULL CHECK (json_valid(value_json)), updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS cooldowns (
-        key_id TEXT PRIMARY KEY, cooldown_until INTEGER NOT NULL, updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS request_logs (
-        request_id TEXT PRIMARY KEY, model_id TEXT NOT NULL, provider_id TEXT,
-        status_code INTEGER NOT NULL, duration_ms INTEGER NOT NULL, created_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_logs_created ON request_logs(created_at DESC);
-    `);
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS provider_credentials (credential_id TEXT PRIMARY KEY, encrypted_value TEXT NOT NULL, updated_at INTEGER NOT NULL)");
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS models (model_id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, config_json TEXT NOT NULL CHECK (json_valid(config_json)), updated_at INTEGER NOT NULL)");
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS settings (setting_key TEXT PRIMARY KEY, value_json TEXT NOT NULL CHECK (json_valid(value_json)), updated_at INTEGER NOT NULL)");
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS cooldowns (key_id TEXT PRIMARY KEY, cooldown_until INTEGER NOT NULL, updated_at INTEGER NOT NULL)");
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS request_logs (request_id TEXT PRIMARY KEY, model_id TEXT NOT NULL, provider_id TEXT, status_code INTEGER NOT NULL, duration_ms INTEGER NOT NULL, created_at INTEGER NOT NULL)");
+    ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_logs_created ON request_logs(created_at DESC)");
   }
 
   /** Three related writes committed in one synchronous SQLite transaction. */
