@@ -141,7 +141,7 @@ async function passwordHash(password: string, salt: Uint8Array): Promise<string>
   return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function issueSession(env: Env, email: string | null = null): Promise<Response> {
+async function issueSession(env: Env, email: string | null = null, status = 200): Promise<Response> {
   const token = randomToken();
   const hash = await sha256(token);
   const now = Date.now();
@@ -149,7 +149,8 @@ async function issueSession(env: Env, email: string | null = null): Promise<Resp
     .bind(hash, now + 7 * 24 * 60 * 60 * 1000, now).run();
   // Return the token in JSON to match the original browser client's Bearer
   // token contract. The browser stores it and sends it on subsequent /api calls.
-  return new Response(JSON.stringify({ success: true, token, ...(email ? { email } : {}) }), {
+  return new Response(JSON.stringify({ token, ...(email ? { email } : {}) }), {
+    status,
     headers: { ...JSON_HEADERS, "cache-control": "no-store" },
   });
 }
@@ -158,7 +159,13 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
   if (url.pathname === "/api/auth/status" && request.method === "GET") {
     const admin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
     const authenticated = admin ? await requireAdmin(request, env) : false;
-    return json({ needsSetup: !admin, authenticated, email: authenticated ? admin?.email ?? null : null, desktop: false });
+    return json({
+      needsSetup: !admin,
+      authenticated,
+      email: authenticated ? admin?.email ?? null : null,
+      desktop: false,
+      ...(authenticated ? { authSource: "password", hasLocalPassword: true, reauthenticatedUntilMs: null } : {}),
+    });
   }
   if (url.pathname === "/api/auth/setup" && request.method === "POST") {
     const existing = await env.DB.prepare("SELECT id FROM dashboard_admins WHERE id = 1").first();
@@ -186,7 +193,7 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
         await env.DB.prepare("INSERT INTO system_secrets (name, value) VALUES ('credential_key', ?)").bind(btoa(String.fromCharCode(...key))).run();
       }
     }
-    return issueSession(env, email);
+    return issueSession(env, email, 201);
   }
   if (url.pathname === "/api/auth/login" && request.method === "POST") {
     let input: { email?: unknown; password?: unknown };
