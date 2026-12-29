@@ -304,6 +304,33 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(await response.text()).toBe(upstreamBody);
   });
 
+  it('passes an OpenAI-compatible SSE response through the Worker without buffering', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Streaming Provider', 'stream-model', 'vendor/stream-model', 10);
+    const clientKey = await createClientKey(adminToken);
+    const chunks = ['data: {"choices":[{"delta":{"content":"hello"}}]}', '\\n\\n', 'data: [DONE]\\n\\n'];
+    let index = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (index === chunks.length) return controller.close();
+        controller.enqueue(new TextEncoder().encode(chunks[index++]));
+      },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(body, { headers: { 'content-type': 'text/event-stream', 'x-request-id': 'req_sse' } }),
+    );
+    const response = await call('/v1/chat/completions', 'POST', {
+      model: 'stream-model',
+      messages: [{ role: 'user', content: 'hello' }],
+      stream: true,
+      stream_options: { include_usage: true },
+    }, clientKey, env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/event-stream');
+    expect(response.headers.get('x-request-id')).toBe('req_sse');
+    expect(await response.text()).toBe(chunks.join(''));
+  });
+
   it('falls back after transient provider errors but returns client errors immediately', async () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'First Provider', 'shared-model', 'vendor/first', 10);
