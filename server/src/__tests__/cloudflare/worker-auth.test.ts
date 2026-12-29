@@ -385,7 +385,7 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     }, clientKey, env);
     expect(second.status).toBe(200);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(fetchSpy.mock.calls[0][0]).toBe('https://api.example.test/v1/chat/completions');
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).model).toBe('vendor/cooldown-b');
     const cooldown = db.prepare("SELECT status_code, retry_after_ms, cooldown_until FROM provider_cooldowns").get() as {
       status_code: number; retry_after_ms: number; cooldown_until: number;
     };
