@@ -1,6 +1,7 @@
 import { fetchProviderWithHeaderTimeout, normalizeHostedProviderBaseUrl } from "./provider-transport.js";
 import { buildOpenAICompatibleRequest, createOpenAICompatibleResponse, shouldFallbackToNextProvider } from "./openai-compatible.js";
 import { providerCooldownMs } from "./provider-cooldown.js";
+import { buildChatBodyFromLegacyCompletion, createLegacyCompletionResponse } from "./legacy-completions.js";
 
 export interface Env {
   DB: D1Database;
@@ -565,6 +566,30 @@ async function parseUpstreamErrorBody(response: Response): Promise<unknown> {
   try { return JSON.parse(text); } catch { return text.slice(0, 500); }
 }
 
+async function legacyCompletions(request: Request, env: Env): Promise<Response> {
+  let body: Record<string, unknown>;
+  try { body = await request.json() as Record<string, unknown>; }
+  catch { return error("Request body must be valid JSON"); }
+  let chatBody: Record<string, unknown>;
+  try { chatBody = buildChatBodyFromLegacyCompletion(body); }
+  catch (cause) { return error(cause instanceof Error ? cause.message : "Unsupported completion request"); }
+  const headers = new Headers(request.headers);
+  headers.set("content-type", "application/json");
+  headers.delete("content-length");
+  const chatRequest = new Request(request.url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(chatBody),
+    signal: request.signal,
+  });
+  const response = await chatCompletions(chatRequest, env);
+  try {
+    return await createLegacyCompletionResponse(response);
+  } catch {
+    return error("The upstream returned an invalid completion response", 502, "upstream_error");
+  }
+}
+
 async function createEmbeddings(request: Request, env: Env): Promise<Response> {
   if (!(await requireClient(request, env))) {
     return error("Invalid or missing API key", 401, "authentication_error");
@@ -918,6 +943,9 @@ export default {
     }
     if (url.pathname === "/v1/chat/completions" && request.method === "POST") {
       return chatCompletions(request, env);
+    }
+    if (url.pathname === "/v1/completions" && request.method === "POST") {
+      return legacyCompletions(request, env);
     }
     if (url.pathname === "/v1/embeddings" && request.method === "POST") {
       return createEmbeddings(request, env);
