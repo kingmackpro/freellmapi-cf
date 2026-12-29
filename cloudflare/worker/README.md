@@ -52,7 +52,7 @@ npm install
 npx wrangler dev --config wrangler.express-spike.toml
 ```
 
-Then request `GET /__bridge/health`. CI also bundles this probe with Wrangler's `--dry-run`; it does not deploy anything. Runtime request/response behavior still needs a local smoke test.
+Then request `GET /__bridge/health`. CI bundles this probe with Wrangler's `--dry-run` and starts it under `wrangler dev --local` to request `/__bridge/health`; neither step deploys anything.
 
 ## CI checks
 
