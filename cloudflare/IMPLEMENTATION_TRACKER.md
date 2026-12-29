@@ -24,7 +24,8 @@
 - [ ] Run the scanner in a network-enabled checkout and review false positives/false negatives.
 - [x] Map all 28 route modules to their mount paths, authentication boundaries, rate limits and direct dependency families in `cloudflare/ROUTE_MOUNT_MAP.md`.
 - [~] Trace each route through its direct service imports to concrete database repositories and provider transport calls.
-- [ ] Produce a provider transport/capability inventory.
+- [x] Enumerate all 44 provider registrations, adapter classes and shared transport runtime assumptions in `cloudflare/PROVIDER_TRANSPORT_INVENTORY.md`.
+- [~] Complete provider-by-provider request/response/streaming/capability/validation fixtures and transitive Node dependency audit.
 - [~] Audit all 33 migration modules for SQL features, schema changes and data effects; first-pass inventory is documented in `cloudflare/MIGRATION_INVENTORY.md`.
 - [x] Confirm the actual migration count and authoritative order: one legacy baseline plus 32 incremental modules from `DEFAULT_MIGRATIONS`.
 - [x] Review all 32 incremental migration modules and document schema changes, backfills, data-only updates, indexes and rollback hazards.
@@ -249,8 +250,18 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 ## Current execution pointer
 
 **Current main objective:** Main objective 3 — decide and implement persistent storage.
-**Current small checklist:** 1.2 — automated and feature-level inventory. The 33-module migration inventory, 17-table baseline schema manifest and 28-route mount/dependency-family map are committed. Remaining work is baseline seed semantics, transitive route→service→repository tracing, provider transport/capability inventory, dashboard screen/API mapping and hosted-scope classification. Storage remains a separate open decision pending D1/DO runtime evidence.
+**Current small checklist:** 1.2 — automated and feature-level inventory. The 33-module migration inventory, 17-table baseline schema manifest and 28-route mount/dependency-family map are committed. Remaining work is baseline seed semantics, transitive route→service→repository tracing, provider-by-provider protocol/capability fixtures, shared dashboard hook/dialog API mapping and hosted-scope classification. Storage remains a separate open decision pending D1/DO runtime evidence.
 **Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 33 original migration modules enumerated and the 32 incremental modules first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
-**Next task:** finish the baseline seed/data-effect inventory, then trace route imports to repositories and providers. Continue with provider transport/capability and dashboard endpoint inventories before returning to the storage runtime decision gate. GitHub Actions remains deferred as requested.
+**Next task:** finish baseline seed/data-effect extraction, then trace route imports to concrete repositories/providers. Complete shared dashboard hook/dialog endpoint discovery and provider-specific fixtures before returning to the storage runtime decision gate. GitHub Actions remains deferred as requested.
 **No production deployment has been attempted.**
+
+## Progress snapshot (2026-12-29)
+
+- **Completed:** 20/143 checklist items (14.0%).
+- **In progress:** 10.
+- **Not started:** 111.
+- **Blocked:** 1.
+- **Decision needed:** 1.
+
+Only completed checklist items count toward the percentage. In-progress items are not half-counted. This is implementation/audit checklist progress, not feature-parity or runtime-readiness percentage.
