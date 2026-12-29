@@ -104,6 +104,39 @@ class StorageSqlSemanticsTests(unittest.TestCase):
         self.assertEqual(count, 1)
 
 
+    def test_model_catalog_deduplicates_aliases_using_highest_priority_provider(self):
+        self.db.execute("""
+          CREATE TABLE providers (
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL, model_alias TEXT NOT NULL,
+            enabled INTEGER NOT NULL, priority INTEGER NOT NULL
+          )
+        """)
+        self.db.executemany(
+            "INSERT INTO providers VALUES (?, ?, ?, ?, ?)",
+            [
+                (1, "Fallback Provider", "shared-model", 1, 50),
+                (2, "Primary Provider", "shared-model", 1, 10),
+                (3, "Disabled Provider", "disabled-model", 0, 1),
+                (4, "Other Provider", "other-model", 1, 20),
+            ],
+        )
+        rows = self.db.execute("""
+          SELECT p.model_alias AS id, 'model' AS object, p.name AS owned_by
+          FROM providers p
+          WHERE p.enabled = 1
+            AND p.id = (
+              SELECT p2.id FROM providers p2
+              WHERE p2.enabled = 1 AND p2.model_alias = p.model_alias
+              ORDER BY p2.priority ASC, p2.id ASC LIMIT 1
+            )
+          ORDER BY p.priority ASC, p.id ASC
+        """).fetchall()
+        self.assertEqual(rows, [
+            ("shared-model", "model", "Primary Provider"),
+            ("other-model", "model", "Other Provider"),
+        ])
+
+
 LOGIN_LIMIT_SQL = """
 INSERT INTO dashboard_login_attempts (email_hash, window_started_at, attempts, blocked_until)
 VALUES (?, ?, 1, NULL)
