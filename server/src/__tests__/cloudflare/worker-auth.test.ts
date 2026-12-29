@@ -228,6 +228,20 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect((await emptyCatalog.json() as { data: unknown[] }).data).toHaveLength(0);
   });
 
+  it('rejects local or non-HTTPS provider endpoints before persistence', async () => {
+    const adminToken = await setup();
+    const rejected = await call('/admin/providers', 'POST', {
+      name: 'Local Ollama',
+      base_url: 'http://127.0.0.1:11434/v1',
+      model: 'llama3',
+      model_alias: 'local-llama',
+      api_key: 'not-used',
+    }, adminToken, env);
+    expect(rejected.status).toBe(400);
+    const providers = await call('/admin/providers', 'GET', undefined, adminToken, env);
+    expect((await providers.json() as { data: unknown[] }).data).toHaveLength(0);
+  });
+
   it('lists API keys without hashes and supports disable, re-enable and revoke', async () => {
     const adminToken = await setup();
     const clientKey = await createClientKey(adminToken);
