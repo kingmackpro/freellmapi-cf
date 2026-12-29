@@ -598,8 +598,8 @@ async function ollamaRequest(request: Request, env: Env, generate = false): Prom
 async function ollamaTags(request: Request, env: Env): Promise<Response> {
   if (!(await requireClient(request, env))) return json({ error: "Invalid or missing API key" }, 401);
   const { results } = await env.DB.prepare(
-    "SELECT model_alias, model, name FROM providers WHERE enabled = 1 GROUP BY model_alias ORDER BY MIN(priority), MIN(id)",
-  ).all<{ model_alias: string; model: string; name: string }>();
+    "SELECT model_alias FROM providers WHERE enabled = 1 GROUP BY model_alias ORDER BY MIN(priority), MIN(id)",
+  ).all<{ model_alias: string }>();
   return json({
     models: results.map((row) => ({
       name: row.model_alias,
