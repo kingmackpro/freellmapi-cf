@@ -77,6 +77,9 @@ class WorkerProviderDispatchTests(unittest.TestCase):
         for platform in SUPPORTED[1:]:
             self.assertIn(f'value="{platform}"', source)
         self.assertIn("platform_id:$('pplatform').value", source)
+        self.assertIn('id="adminEmail"', source)
+        self.assertIn('id="setupCode"', source)
+        self.assertIn("api('/api/auth/setup'", source)
 
 
 if __name__ == "__main__":
