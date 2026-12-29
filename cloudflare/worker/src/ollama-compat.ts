@@ -14,6 +14,9 @@ export function buildChatBodyFromOllama(input: unknown, generate = false): JsonR
   if (!body) throw new TypeError("Ollama request body must be a JSON object");
   if (typeof body.model !== "string" || !body.model.trim()) throw new TypeError("The model field is required");
   const messages: JsonRecord[] = [];
+  if (body.raw === true || body.suffix !== undefined || body.template !== undefined || body.context !== undefined) {
+    throw new TypeError("raw, suffix, template and context generation modes are not supported by this chat bridge");
+  }
 
   if (generate) {
     if (typeof body.prompt !== "string") throw new TypeError("prompt must be a string");
@@ -60,7 +63,13 @@ export function buildChatBodyFromOllama(input: unknown, generate = false): JsonR
   for (const [source, target] of fields) {
     if (options[source] !== undefined) output[target] = options[source];
   }
-  if (body.tools !== undefined) output.tools = body.tools;
+  if (body.tools !== undefined) {
+    if (!Array.isArray(body.tools)) throw new TypeError("tools must be an array");
+    output.tools = body.tools;
+    if (output.stream === true && body.tools.length > 0) {
+      throw new TypeError("Streaming Ollama tool-call deltas are not yet supported by this compatibility bridge");
+    }
+  }
   if (body.format === "json") output.response_format = { type: "json_object" };
   else if (record(body.format)) {
     output.response_format = {
@@ -73,6 +82,11 @@ export function buildChatBodyFromOllama(input: unknown, generate = false): JsonR
     // avoid rejecting common Ollama clients that send it on every call.
   }
   return output;
+}
+
+function recordOrValue(value: unknown): unknown {
+  if (typeof value !== "string") return value ?? {};
+  try { return JSON.parse(value); } catch { return {}; }
 }
 
 function createdAt(seconds: unknown): string {
@@ -97,7 +111,20 @@ export function ollamaResponseFromChat(body: unknown, generate = false): JsonRec
     eval_count: typeof usage.completion_tokens === "number" ? usage.completion_tokens : 0,
   };
   if (generate) base.response = content;
-  else base.message = { role: "assistant", content };
+  else {
+    const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+    base.message = {
+      role: "assistant",
+      content,
+      ...(toolCalls.length ? {
+        tool_calls: toolCalls.flatMap((raw) => {
+          const call = record(raw);
+          const fn = record(call?.function);
+          return fn && typeof fn.name === "string" ? [{ function: { name: fn.name, arguments: recordOrValue(fn.arguments) } }] : [];
+        }),
+      } : {}),
+    };
+  }
   return base;
 }
 
@@ -114,7 +141,6 @@ function ollamaChunkFromChat(body: unknown, generate = false): JsonRecord {
   if (generate) output.response = typeof delta.content === "string" ? delta.content : "";
   else output.message = { role: "assistant", content: typeof delta.content === "string" ? delta.content : "" };
   if (choice.finish_reason) {
-    output.done = true;
     output.done_reason = choice.finish_reason === "length" ? "length" : "stop";
   }
   const usage = record(source.usage);
@@ -132,6 +158,7 @@ export function createOllamaNdjsonStream(source: ReadableStream<Uint8Array>, gen
   let buffer = "";
   let ended = false;
   let sentFinal = false;
+  let finalReason = "stop";
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       while (true) {
@@ -142,7 +169,7 @@ export function createOllamaNdjsonStream(source: ReadableStream<Uint8Array>, gen
           if (!line.startsWith("data:")) continue;
           const data = line.slice(5).trimStart();
           if (data === "[DONE]") {
-            if (!sentFinal) controller.enqueue(encoder.encode(JSON.stringify({ done: true }) + "\n"));
+            if (!sentFinal) controller.enqueue(encoder.encode(JSON.stringify({ done: true, done_reason: finalReason }) + "\n"));
             sentFinal = true;
             controller.close();
             await reader.cancel().catch(() => undefined);
@@ -150,8 +177,8 @@ export function createOllamaNdjsonStream(source: ReadableStream<Uint8Array>, gen
           }
           try {
             const chunk = ollamaChunkFromChat(JSON.parse(data), generate);
+            if (chunk.done_reason === "length") finalReason = "length";
             controller.enqueue(encoder.encode(JSON.stringify(chunk) + "\n"));
-            if (chunk.done === true) sentFinal = true;
           } catch { /* Ignore malformed SSE events. */ }
           return;
         }
@@ -160,7 +187,7 @@ export function createOllamaNdjsonStream(source: ReadableStream<Uint8Array>, gen
             buffer += "\n";
             continue;
           }
-          if (!sentFinal) controller.enqueue(encoder.encode(JSON.stringify({ done: true }) + "\n"));
+          if (!sentFinal) controller.enqueue(encoder.encode(JSON.stringify({ done: true, done_reason: finalReason }) + "\n"));
           controller.close();
           return;
         }
