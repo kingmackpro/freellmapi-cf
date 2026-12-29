@@ -59,7 +59,11 @@ CREATE TABLE providers (
   enabled INTEGER NOT NULL DEFAULT 1, priority INTEGER NOT NULL DEFAULT 100,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
-CREATE TABLE provider_cooldowns (\n  provider_id INTEGER PRIMARY KEY REFERENCES providers(id) ON DELETE CASCADE,\n  cooldown_until INTEGER NOT NULL, status_code INTEGER NOT NULL, retry_after_ms INTEGER NOT NULL, reason TEXT, updated_at INTEGER NOT NULL\n);\nCREATE TABLE client_keys (
+CREATE TABLE provider_cooldowns (
+  provider_id INTEGER PRIMARY KEY REFERENCES providers(id) ON DELETE CASCADE,
+  cooldown_until INTEGER NOT NULL, status_code INTEGER NOT NULL, retry_after_ms INTEGER NOT NULL, reason TEXT, updated_at INTEGER NOT NULL
+);
+CREATE TABLE client_keys (
   id INTEGER PRIMARY KEY AUTOINCREMENT, key_hash TEXT NOT NULL UNIQUE,
   label TEXT NOT NULL DEFAULT 'API key', enabled INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
