@@ -1,6 +1,6 @@
 # Cloudflare port — master task tracker
 
-**Working branch:** `main`  
+**Working branch:** `cloudflare/worker-validation`  
 **Status legend:** `[x]` complete · `[ ]` not started · `[~]` in progress · `[!]` failed/blocked · `[?]` needs a decision  
 **Rule:** A parent objective is complete only when every required child task is complete or explicitly accepted as out of scope. Never mark a task complete based on a plan alone.
 
@@ -20,8 +20,8 @@
 
 ### Small checklist 1.2 — Automated and feature-level inventory
 - [x] Add the first-pass scanner at `cloudflare/scripts/audit-runtime.mjs`.
-- [!] Execute the scanner in this working environment — blocked because the repository could not be cloned (network DNS unavailable); the script is committed but its findings have not been generated.
-- [ ] Run the scanner in a network-enabled checkout and review false positives/false negatives.
+- [x] Execute the scanner against the uploaded `cloudflare/worker-validation` snapshot: 961 files scanned, 2,281 raw matches (179 Node built-in imports, 52 filesystem imports, 1,588 `process` references, 155 filesystem-global references, 148 timer references, 100 SQLite-driver references, 25 native-image references, 9 network-agent references, 2 Node-stream references, 7 child-process references and 16 async-local-storage references).
+- [~] Review scanner false positives/false negatives and distinguish test-only, Node-server-only and actual Worker dependency paths; the first scan is a broad inventory, not a Worker compatibility verdict.
 - [x] Map all 28 route modules to their mount paths, authentication boundaries, rate limits and direct dependency families in `cloudflare/ROUTE_MOUNT_MAP.md`.
 - [x] Map each route's direct service, DB, provider and runtime imports and propose repository-domain boundaries in `cloudflare/ROUTE_SERVICE_DEPENDENCY_MAP.md`.
 - [x] Map persistence and concurrency responsibilities for router, provider quota, rate limits, custom endpoints, model state, idempotency, cache, request logging and DB bootstrap in `cloudflare/CORE_SERVICE_PERSISTENCE_AUDIT.md`.
@@ -66,7 +66,7 @@
 - [x] Create a consolidated hosted Worker/local companion feature matrix in `cloudflare/HOSTED_LOCAL_SCOPE_MATRIX.md`.
 - [~] Resolve the open product decisions for local Ollama/Docker companion support, outbound HTTP/SOCKS proxy support and desktop/CLI relationship to the hosted API.
 
-**Small checklist status:** IN PROGRESS — baseline migration/schema/seed behavior, route mounts, direct service dependencies, provider registrations, middleware lifecycle and first-pass dashboard screen/API map are documented. The effective 124-call-site provider platform-to-adapter map and a source-level registry identity test are committed; golden fixtures, transitive service/repository tracing, full shared-client API discovery, scanner execution, test execution and hosted-scope classification remain open.
+**Small checklist status:** IN PROGRESS — baseline migration/schema/seed behavior, route mounts, direct service dependencies, provider registrations, middleware lifecycle and first-pass dashboard screen/API map are documented. The effective 124-call-site provider platform-to-adapter map and a source-level registry identity test are committed; golden fixtures, transitive service/repository tracing, full shared-client API discovery, scanner findings review, test execution and hosted-scope classification remain open.
 
 ## Main objective 2 — Build the Cloudflare runtime shell and preserve the original GUI
 
@@ -93,6 +93,7 @@
 
 ### Small checklist 2.3 — Runtime shell quality gate
 - [x] Add a strict Worker TypeScript project configuration and a dedicated `typecheck` package script; execution remains pending.
+- [x] Add a dependency-free SQLite smoke test that applies all eight current Worker D1 migrations in order and exercises the migrated client RPM UPSERT; run it in the Worker validation workflow.
 - [ ] Worker local dev starts.
 - [ ] Original dashboard loads from Worker assets.
 - [x] Add source-level authenticated admin API integration smoke coverage; execution remains pending.
@@ -487,11 +488,11 @@
 
 ## Failed / blocked items
 
-One inventory task is currently blocked by the unavailable GitHub clone/network path. A task is marked `[!]` only after an actual attempt produces a reproducible blocker. Record the reason, evidence, impact, workaround and next action here.
+No inventory task is currently marked blocked. A task is marked `[!]` only after an actual attempt produces a reproducible blocker. Record the reason, evidence, impact, workaround and next action here.
 
 | Task | Status | Evidence / reason | Next action |
 |---|---|---|---|
-| 1.2 scanner execution | Blocked | `git clone` failed because GitHub DNS could not be resolved in the execution environment. The scanner is committed but has not run. | Run in a network-enabled checkout and review its findings. |
+| 1.2 scanner execution | Complete | Executed against the uploaded branch snapshot: 961 files scanned and 2,281 raw matches. | Review match accuracy and classify findings by runtime boundary; do not treat raw counts as incompatibility counts. |
 | 2.2 original auth parity | In progress | `/api/auth/status`, `setup`, `login`, `logout`, and `me` now return/use Bearer-token sessions; migration `0003_dashboard_email.sql` adds administrator email. Full security and browser validation remain. | Finish auth lifecycle/security parity, then port the dashboard's remaining `/api/*` routes. |
 
 ## Future changes / decisions register
@@ -510,17 +511,17 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 **Current small checklist:** 5.2 — migrate the original provider families. The Worker now has a generic OpenAI-compatible upstream adapter, durable provider cooldowns, on-demand health/model discovery, and inbound compatibility bridges for OpenAI Chat/Responses/Completions/Embeddings/Moderation, Gemini generateContent, Anthropic Messages and Ollama chat/generate. These bridges are explicitly scoped to configured OpenAI-compatible upstreams; they do not replace the original 124 platform registrations or their dedicated provider protocols.
 
-**Completed so far:** original React/Vite asset binding and SPA fallback are configured; unported API namespaces return explicit JSON 501 responses; dashboard password/email lifecycle and reset flows are implemented at source level; D1-backed login and client API RPM limits are implemented; provider credential rotation and provider/client-key administration are implemented; Worker Fetch/Web Streams transport has URL restrictions, redirect rejection, response-header timeout, stream-stall watchdog and cancellation; chat, Responses, legacy Completions, embeddings, moderation, Gemini, Anthropic and Ollama compatibility routes are implemented with documented unsupported semantics; provider cooldowns and Retry-After parsing are shared across inference routes; on-demand provider health/model discovery and common API path aliases are implemented; Worker route integration and protocol golden test sources are committed. The Python SQLite smoke harness previously passed its four storage SQL-semantics checks, and the new client RPM UPSERT pattern passed five in-memory SQLite assertions. None of the new Vitest suites or Worker typecheck has been executed.
+**Completed so far:** original React/Vite asset binding and SPA fallback are configured; unported API namespaces return explicit JSON 501 responses; dashboard password/email lifecycle and reset flows are implemented at source level; D1-backed login and client API RPM limits are implemented; provider credential rotation and provider/client-key administration are implemented; Worker Fetch/Web Streams transport has URL restrictions, redirect rejection, response-header timeout, stream-stall watchdog and cancellation; chat, Responses, legacy Completions, embeddings, moderation, Gemini, Anthropic and Ollama compatibility routes are implemented with documented unsupported semantics; provider cooldowns and Retry-After parsing are shared across inference routes; on-demand provider health/model discovery and common API path aliases are implemented; Worker route integration and protocol golden test sources are committed. The Python SQLite smoke harness passes 13/13 storage SQL-semantics checks. A separate dependency-free migration test passes 2/2 checks, applying all eight ordered Worker D1 migrations and exercising the client RPM UPSERT against the migrated schema. The client RPM UPSERT pattern also passed five earlier in-memory SQLite assertions. None of the new Vitest suites or Worker typecheck has passed yet.
 
-**Blocked:** local repository execution remains blocked because the earlier Git clone failed when GitHub DNS could not be resolved. The scanner, provider registry test, Worker typecheck, Wrangler runtime and D1 integration have not been run.
+**Validation limitations:** the uploaded ZIP is available locally, but npm dependencies are incomplete. `npm --prefix cloudflare/worker run typecheck` currently stops because `@cloudflare/workers-types` is not installed; the Cloudflare Vitest command stops because the `vitest` executable is unavailable. An offline `npm ci` confirms the required `zod@4.6.7` package is not cached. The scanner and SQLite migration smoke checks did run. Provider registry test, Worker typecheck, Wrangler runtime and live D1 integration remain unverified.
 
-**Next task:** in a runnable checkout, run `npm run test:cloudflare-worker -w server` and `npm run typecheck -w @freellmapi/cloudflare-worker` (or the equivalent Worker package command), fix all compile/test failures, then port the original shared provider base and begin the dedicated native provider adapters. Continue the page-child dashboard API reconciliation and resolve the D1-versus-Durable-Objects storage decision using runtime evidence. Do not claim test execution until it has actually passed.
+**Next task:** restore/install the exact lockfile dependencies, then run `npm run test:cloudflare-worker -w server` and `npm --prefix cloudflare/worker run typecheck`; fix every compile/test failure before claiming runtime validation. In parallel, review the scanner findings and then port the original shared provider base and dedicated native provider adapters. Continue dashboard API reconciliation and resolve the D1-versus-Durable-Objects decision using runtime evidence.
 
-**No GitHub Actions have been added or run, and no production deployment has been attempted.**
+**GitHub Actions:** a dedicated Worker validation workflow is present on `cloudflare/worker-validation`. PR validation run `52581757107` was queued at the last check; no successful CI result is claimed. No production deployment or database migration has been attempted.
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 265/378 checklist items (70.1%).
+- **Completed:** 267/378 checklist items (70.6%).
 - **In progress:** 11.
 - **Not started:** 100.
 - **Blocked:** 1.
