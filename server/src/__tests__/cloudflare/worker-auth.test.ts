@@ -382,6 +382,57 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(await response.text()).toBe(upstreamBody);
   });
 
+  it('serves Ollama tags, chat and generate routes through configured providers', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Ollama Bridge Provider', 'ollama-alias', 'vendor/ollama-upstream', 10);
+    const clientKey = await createClientKey(adminToken);
+    const tags = await call('/api/tags', 'GET', undefined, clientKey, env);
+    expect(await tags.json()).toMatchObject({
+      models: [{ name: 'ollama-alias', model: 'ollama-alias', details: { family: 'openai-compatible' } }],
+    });
+
+    const upstreamBody = JSON.stringify({
+      id: 'chatcmpl_ollama',
+      object: 'chat.completion',
+      created: 1,
+      model: 'vendor/ollama-upstream',
+      choices: [{ index: 0, message: { role: 'assistant', content: 'Ollama bridge answer' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 3, completion_tokens: 4 },
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(upstreamBody, { headers: { 'content-type': 'application/json' } }),
+    );
+    const chat = await call('/api/chat', 'POST', {
+      model: 'ollama-alias',
+      messages: [{ role: 'user', content: 'hello' }],
+      stream: false,
+      options: { temperature: 0.2, num_predict: 60 },
+    }, clientKey, env);
+    expect(chat.status).toBe(200);
+    expect(await chat.json()).toMatchObject({
+      model: 'vendor/ollama-upstream',
+      message: { role: 'assistant', content: 'Ollama bridge answer' },
+      done: true,
+      prompt_eval_count: 3,
+      eval_count: 4,
+    });
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({
+      model: 'vendor/ollama-upstream',
+      messages: [{ role: 'user', content: 'hello' }],
+      stream: false,
+      temperature: 0.2,
+      max_tokens: 60,
+    });
+
+    fetchSpy.mockReset();
+    fetchSpy.mockResolvedValue(new Response(upstreamBody, { headers: { 'content-type': 'application/json' } }));
+    const generate = await call('/api/generate', 'POST', {
+      model: 'ollama-alias', prompt: 'write', system: 'be brief', stream: false,
+    }, clientKey, env);
+    expect(generate.status).toBe(200);
+    expect(await generate.json()).toMatchObject({ response: 'Ollama bridge answer', done: true });
+  });
+
   it('serves Anthropic Messages using x-api-key and maps the response shape', async () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'Anthropic Bridge Provider', 'anthropic-alias', 'vendor/anthropic-upstream', 10);
