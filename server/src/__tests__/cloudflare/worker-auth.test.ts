@@ -213,6 +213,19 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     const updatedList = await call('/v1/models', 'GET', undefined, clientKey, env);
     const updatedCatalog = await updatedList.json() as { data: Array<{ owned_by: string }> };
     expect(updatedCatalog.data[0].owned_by).toBe('Fallback Provider');
+
+    const fallbackId = providerRows.data.find((provider) => provider.name === 'Fallback Provider')?.id;
+    expect(fallbackId).toBeDefined();
+    await call('/admin/providers/' + fallbackId, 'PATCH', { enabled: false }, adminToken, env);
+    const afterDisable = await call('/v1/models', 'GET', undefined, clientKey, env);
+    expect((await afterDisable.json() as { data: Array<{ owned_by: string }> }).data[0].owned_by).toBe('Primary Provider');
+
+    const invalidPriority = await call('/admin/providers/' + primaryId, 'PATCH', { priority: 1.5 }, adminToken, env);
+    expect(invalidPriority.status).toBe(400);
+    const removed = await call('/admin/providers/' + primaryId, 'DELETE', undefined, adminToken, env);
+    expect(removed.status).toBe(200);
+    const emptyCatalog = await call('/v1/models', 'GET', undefined, clientKey, env);
+    expect((await emptyCatalog.json() as { data: unknown[] }).data).toHaveLength(0);
   });
 
   it('lists API keys without hashes and supports disable, re-enable and revoke', async () => {
@@ -233,6 +246,10 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     await call('/admin/api-keys/' + keyId, 'PATCH', { enabled: true }, adminToken, env);
     const reenabled = await call('/v1/models', 'GET', undefined, clientKey, env);
     expect(reenabled.status).toBe(200);
+    const renamed = await call('/admin/api-keys/' + keyId, 'PATCH', { label: 'Renamed test key' }, adminToken, env);
+    expect(renamed.status).toBe(200);
+    const renamedList = await call('/admin/api-keys', 'GET', undefined, adminToken, env);
+    expect((await renamedList.json() as { data: Array<{ label: string }> }).data[0].label).toBe('Renamed test key');
 
     const revoked = await call('/admin/api-keys/' + keyId, 'DELETE', undefined, adminToken, env);
     expect(revoked.status).toBe(200);
