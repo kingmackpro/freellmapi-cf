@@ -258,8 +258,8 @@ class DashboardPasswordResetSqlTests(unittest.TestCase):
               UPDATE dashboard_password_resets SET attempts=attempts+1,
                 code_hash=CASE WHEN attempts+1>=5 THEN NULL ELSE code_hash END,
                 expires_at=CASE WHEN attempts+1>=5 THEN NULL ELSE expires_at END
-              WHERE id=1 AND expires_at>?
-            """, (self.now,))
+              WHERE id=1 AND code_hash=? AND expires_at>?
+            """, ("valid-code-hash", self.now))
             row = self.db.execute(
                 "SELECT attempts, code_hash, expires_at FROM dashboard_password_resets WHERE id=1"
             ).fetchone()
