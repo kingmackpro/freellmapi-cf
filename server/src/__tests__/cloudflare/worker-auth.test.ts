@@ -594,6 +594,40 @@ describe('Cloudflare Worker dashboard auth lifecycle', () => {
     expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).model).toBe('vendor/embed-b');
   });
 
+  it('routes OpenAI-compatible moderation requests with model rewriting and fallback', async () => {
+    const adminToken = await setup();
+    await addProvider(adminToken, 'Moderation Provider', 'moderation-alias', 'vendor/moderation-v2', 10);
+    const clientKey = await createClientKey(adminToken);
+    const upstreamBody = JSON.stringify({
+      id: 'modr-123',
+      model: 'vendor/moderation-v2',
+      results: [{ flagged: false, categories: { harassment: false }, category_scores: { harassment: 0.001 } }],
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(upstreamBody, { headers: { 'content-type': 'application/json' } }),
+    );
+    const response = await call('/v1/moderations', 'POST', {
+      model: 'moderation-alias',
+      input: ['A harmless sentence.', 'Another sentence.'],
+    }, clientKey, env);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(upstreamBody);
+    expect(fetchSpy.mock.calls[0][0]).toBe('https://api.example.test/v1/moderations');
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({
+      model: 'vendor/moderation-v2',
+      input: ['A harmless sentence.', 'Another sentence.'],
+    });
+  });
+
+  it('validates moderation inputs and requires a configured moderation model', async () => {
+    const adminToken = await setup();
+    const clientKey = await createClientKey(adminToken);
+    const invalid = await call('/v1/moderations', 'POST', { model: 'x', input: [1, 2] }, clientKey, env);
+    expect(invalid.status).toBe(400);
+    const missing = await call('/v1/moderations', 'POST', { model: 'missing', input: 'text' }, clientKey, env);
+    expect(missing.status).toBe(404);
+  });
+
   it('routes OpenAI-compatible embeddings and preserves dimensions/encoding options', async () => {
     const adminToken = await setup();
     await addProvider(adminToken, 'Embedding Provider', 'embed-model', 'vendor/embed-v2', 10);
