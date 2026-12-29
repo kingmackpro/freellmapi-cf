@@ -110,6 +110,15 @@
 - [x] Add a pull-aware mid-stream inactivity watchdog and source-level downstream cancellation/reader-cleanup tests; real Worker runtime verification remains open.
 - [~] Complete hosted SSRF/DNS-rebinding enforcement with verified connection-time egress controls or a scoped authenticated relay; hostname checks alone are not sufficient.
 
+### Small checklist 2.5 — OpenAI-compatible Worker wire contract
+- [x] Extract a shared Worker request builder that rewrites the configured upstream model while preserving the caller's other request fields.
+- [x] Preserve text and multimodal message parts, tool definitions/history, JSON response formats, sampling extensions and stream options.
+- [x] Add an allowlisted upstream response-header copier that excludes cookies and hop-by-hop headers.
+- [x] Preserve successful streaming response bodies without buffering or JSON reserialization.
+- [x] Preserve complete non-retryable upstream error bodies and useful request/retry metadata.
+- [x] Define explicit fallback classification for HTTP 408, 425, 429 and 5xx responses.
+- [x] Add source-level golden fixtures for request variants, response headers/body streaming and fallback classification.
+- [ ] Execute the golden fixtures and Worker typecheck in a runnable checkout.
 ## Main objective 3 — Decide and implement persistent storage
 
 **Outcome:** One primary data architecture with full schema parity and safe migration.
@@ -157,11 +166,21 @@
 ### Small checklist 4.2 — Security hardening
 - [ ] Store encryption master key and OIDC credentials as Worker secrets.
 - [ ] Implement safe key rotation and legacy ciphertext migration.
-- [ ] Prevent public first-visitor setup claims.
+- [x] Prevent public first-visitor setup claims — `/api/auth/setup` requires `SETUP_CODE`, and the unprotected legacy `/admin/setup` route now returns 410.
 - [ ] Add durable login/API rate limits.
 - [ ] Review CORS, CSP, CSRF, SSRF/egress validation and tenant boundaries.
 - [ ] Verify secret redaction in logs and errors.
 
+### Small checklist 4.3 — Durable dashboard login throttling
+- [x] Add a D1 migration for privacy-preserving login-attempt state.
+- [x] Store only a SHA-256 digest of the normalized account identifier in the throttle table.
+- [x] Atomically increment attempts, reset expired windows and persist lockout state with one D1 UPSERT.
+- [x] Enforce five attempts per 15-minute window and return HTTP 429 with `Retry-After` on lockout.
+- [x] Apply the throttle to both the original `/api/auth/login` route and legacy `/admin/login`.
+- [x] Clear the account's throttle row after successful authentication.
+- [x] Add SQLite SQL-semantics fixtures for lockout, persistence, independent accounts and window reset.
+- [ ] Run D1 migration and verify concurrent login attempts in the Worker runtime.
+- [ ] Add IP-wide abuse throttling and durable API-key request quotas.
 ## Main objective 5 — Port provider transport, adapters and routing
 
 ### Small checklist 5.1 — Shared transport and routing core
@@ -188,6 +207,14 @@
 - [ ] Validate provider egress and SSRF protection.
 
 ## Main objective 6 — Port public APIs and streaming protocols
+
+### Small checklist 6.1a — Worker OpenAI model catalog endpoints
+- [x] Deduplicate public model aliases when multiple enabled providers serve the same alias.
+- [x] Select the highest-priority enabled provider as the catalog owner for each alias.
+- [x] Implement authenticated `GET /v1/models/{model_id}` retrieval with a model-not-found response.
+- [x] Add SQL-semantics coverage for duplicate aliases, disabled providers and priority ordering.
+- [ ] Validate list/retrieve behavior against D1 and an OpenAI SDK client.
+
 
 ### Small checklist 6.1 — Core inference APIs
 - [ ] OpenAI chat completions and models.
@@ -294,17 +321,17 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 ## Current execution pointer
 
 **Current main objective:** Main objective 2 — build the Cloudflare runtime shell and preserve the original GUI.
-**Current small checklist:** 2.4 — hosted provider transport foundation. The 67-entry registered migration inventory (plus one imported-but-unregistered migration candidate), 17-table baseline schema manifest, machine-readable historical catalog manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, detailed routing/persistence runtime audit, dashboard first-pass map, shared dashboard component API audit, the 124-call-site provider platform map, the provider registry identity test, and the expanded Keys/Media/Analytics/Playground child API scan are committed. Remaining work includes provider golden fixtures, deeper transitive dependency completion, the remaining page-child component tree and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
-**Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 67 registered migration modules enumerated and first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`; hosted provider Fetch transport added and integrated into MVP chat inference with URL policy, redirect rejection, response-header deadline, stream-stall watchdog and source-level tests. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
+**Current small checklist:** 2.5 — OpenAI-compatible Worker wire contract (source implementation and golden fixtures are committed; runnable Vitest/Worker typecheck remains pending). The 67-entry registered migration inventory (plus one imported-but-unregistered migration candidate), 17-table baseline schema manifest, machine-readable historical catalog manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, detailed routing/persistence runtime audit, dashboard first-pass map, shared dashboard component API audit, the 124-call-site provider platform map, the provider registry identity test, and the expanded Keys/Media/Analytics/Playground child API scan are committed. Remaining work includes provider golden fixtures, deeper transitive dependency completion, the remaining page-child component tree and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
+**Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 67 registered migration modules enumerated and first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`; hosted provider Fetch transport added and integrated into MVP chat inference with URL policy, redirect rejection, response-header deadline and stream-stall watchdog; the Worker OpenAI-compatible request/response contract, safe headers, transient fallback policy and source-level golden fixtures are now added. Durable D1 dashboard login throttling and model alias deduplication/retrieval are also implemented at source level. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
-**Next task:** run the new transport tests and Worker typecheck in a network-enabled checkout, then start provider golden fixtures. The provider registry and dashboard child-component audits remain source-level only where execution is unavailable. The shared shell API audit is complete; page components still need transitive endpoint reconciliation. The historical catalog manifest is committed, the source provider registry has 124 registration call sites mapped in `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`, and the source registry count is 67 registered migrations plus one imported-but-unregistered candidate. Routing/persistence and provider transport runtime boundaries are documented in their audit files. Worker middleware/runtime tests, the provider registry test, the new transport test suite and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
+**Next task:** run the new transport tests and Worker typecheck in a network-enabled checkout, then run the OpenAI-compatible golden fixtures and Worker typecheck; continue with original provider adapter parity. The provider registry, transport and OpenAI-compatible golden tests remain source-level only where execution is unavailable. The shared shell API audit is complete; page components still need transitive endpoint reconciliation. The historical catalog manifest is committed, the source provider registry has 124 registration call sites mapped in `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`, and the source registry count is 67 registered migrations plus one imported-but-unregistered candidate. Routing/persistence and provider transport runtime boundaries are documented in their audit files. Worker middleware/runtime tests, the provider registry test, the new transport test suite and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
 **No production deployment has been attempted.**
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 63/185 checklist items (34.1%).
+- **Completed:** 82/207 checklist items (39.6%).
 - **In progress:** 11.
-- **Not started:** 109.
+- **Not started:** 112.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
