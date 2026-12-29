@@ -99,6 +99,17 @@
 - [ ] One streaming API smoke test passes.
 - [ ] No local deployment secrets or database IDs are committed.
 
+### Small checklist 2.4 — Hosted provider transport foundation
+- [x] Add a Worker-native Fetch transport module with a typed error boundary in `cloudflare/worker/src/provider-transport.ts`.
+- [x] Enforce the initial hosted endpoint policy: HTTPS, standard port, public hostname only, no IP literals/local names, embedded credentials, query strings or fragments.
+- [x] Reject upstream redirects rather than following an unvalidated destination.
+- [x] Add a response-header deadline and propagate downstream request cancellation through the upstream fetch.
+- [x] Route the Worker MVP chat-completion path through the new transport while preserving streamed response bodies.
+- [x] Add source-level Vitest coverage for URL policy, redirects, abort-signal propagation and header timeout in `server/src/__tests__/cloudflare/provider-transport.test.ts`.
+- [ ] Execute the transport tests and Worker typecheck in a runnable checkout.
+- [ ] Add a mid-stream inactivity watchdog and verify downstream cancellation/reader cleanup with a real Worker runtime.
+- [~] Complete hosted SSRF/DNS-rebinding enforcement with verified connection-time egress controls or a scoped authenticated relay; hostname checks alone are not sufficient.
+
 ## Main objective 3 — Decide and implement persistent storage
 
 **Outcome:** One primary data architecture with full schema parity and safe migration.
@@ -282,18 +293,18 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 ## Current execution pointer
 
-**Current main objective:** Main objective 1 — establish the baseline and full migration inventory.
-**Current small checklist:** 1.2 — automated and feature-level inventory. The 67-entry registered migration inventory (plus one imported-but-unregistered migration candidate), 17-table baseline schema manifest, machine-readable historical catalog manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, detailed routing/persistence runtime audit, dashboard first-pass map, shared dashboard component API audit, the 124-call-site provider platform map, the provider registry identity test, and the expanded Keys/Media/Analytics/Playground child API scan are committed. Remaining work includes provider golden fixtures, deeper transitive dependency completion, the remaining page-child component tree and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
+**Current main objective:** Main objective 2 — build the Cloudflare runtime shell and preserve the original GUI.
+**Current small checklist:** 2.4 — hosted provider transport foundation. The 67-entry registered migration inventory (plus one imported-but-unregistered migration candidate), 17-table baseline schema manifest, machine-readable historical catalog manifest, baseline seed audit, 28-route mount map, direct route/service dependency map, detailed routing/persistence runtime audit, dashboard first-pass map, shared dashboard component API audit, the 124-call-site provider platform map, the provider registry identity test, and the expanded Keys/Media/Analytics/Playground child API scan are committed. Remaining work includes provider golden fixtures, deeper transitive dependency completion, the remaining page-child component tree and user decisions on local companion/proxy scope. Storage remains a separate open decision pending D1/DO runtime evidence.
 **Completed so far:** baseline checklist 1.1; master tracker; runtime scanner added; Worker static asset binding and SPA fallback configured; root Worker route now falls through to the original React assets; exact API namespace paths are routed Worker-first; explicit JSON 501 responses added for unported API/protocol namespaces; initial original dashboard auth endpoints and D1 email migration added; isolated D1 and SQLite Durable Object storage prototypes added; 4/4 local SQLite SQL-semantics tests pass; all 67 registered migration modules enumerated and first-pass reviewed in `cloudflare/MIGRATION_INVENTORY.md`. CI workflow was briefly drafted during the implementation spike, then removed at the user's direction; all GitHub Actions validation is deferred until the Cloudflare implementation is developed.
 **Blocked:** local execution of the scanner because this environment could not resolve GitHub during clone; run it in a network-enabled checkout.
-**Next task:** continue the remaining page-child component scan and build provider golden request/response/streaming fixtures now that the effective platform-to-adapter map is resolved. The shared shell API audit is complete; page components still need transitive endpoint reconciliation. The historical catalog manifest is committed, the source provider registry has 124 registration call sites mapped in `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`, and the source registry count is 67 registered migrations plus one imported-but-unregistered candidate. Routing/persistence and provider transport runtime boundaries are documented in their audit files. Worker middleware/runtime tests, the newly added provider registry test, and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
+**Next task:** run the new transport tests and Worker typecheck in a network-enabled checkout, then add the mid-stream stall watchdog and start provider golden fixtures. The provider registry and dashboard child-component audits remain source-level only where execution is unavailable. The shared shell API audit is complete; page components still need transitive endpoint reconciliation. The historical catalog manifest is committed, the source provider registry has 124 registration call sites mapped in `cloudflare/PROVIDER_PLATFORM_ADAPTER_MAP.md`, and the source registry count is 67 registered migrations plus one imported-but-unregistered candidate. Routing/persistence and provider transport runtime boundaries are documented in their audit files. Worker middleware/runtime tests, the provider registry test, the new transport test suite and the D1/DO storage decision still require a runnable local checkout; do not claim them passed. GitHub Actions remains deferred as requested.
 **No production deployment has been attempted.**
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 56/176 checklist items (31.8%).
-- **In progress:** 10.
-- **Not started:** 108.
+- **Completed:** 62/185 checklist items (33.5%).
+- **In progress:** 11.
+- **Not started:** 110.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
