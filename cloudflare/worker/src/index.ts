@@ -1,6 +1,7 @@
 import { fetchProviderWithHeaderTimeout, normalizeHostedProviderBaseUrl } from "./provider-transport.js";
 import { buildOpenAICompatibleRequest, createOpenAICompatibleResponse, shouldFallbackToNextProvider } from "./openai-compatible.js";
 import { providerCooldownMs } from "./provider-cooldown.js";
+import { parseProviderAdapterSelection } from "./provider-adapter.js";
 import { buildChatBodyFromLegacyCompletion, createLegacyCompletionResponse } from "./legacy-completions.js";
 import { buildChatBodyFromGemini, createGeminiResponse } from "./gemini-compat.js";
 import { buildChatBodyFromAnthropic, createAnthropicResponse } from "./anthropic-compat.js";
@@ -25,6 +26,9 @@ type ProviderRow = {
   api_key_enc: string;
   enabled: number;
   priority: number;
+  platform_id: string;
+  adapter_type: string;
+  adapter_config_json: string;
 };
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
@@ -799,7 +803,8 @@ async function createEmbeddings(request: Request, env: Env): Promise<Response> {
   }
 
   const { results } = await env.DB.prepare(
-    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority FROM providers WHERE enabled = 1 AND model_alias = ? ORDER BY priority ASC, id ASC",
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority,
+             platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND model_alias = ? ORDER BY priority ASC, id ASC",
   ).bind(body.model).all<ProviderRow & { model_alias: string }>();
   if (!results.length) return error(`Model '${body.model}' is not configured`, 404, "model_not_found");
 
@@ -1006,7 +1011,8 @@ async function inspectProviderCatalog(
   signal?: AbortSignal,
 ): Promise<{ response: Response; models: Array<{ id: string; name: string; owned_by?: string }> }> {
   const provider = await env.DB.prepare(
-    "SELECT id, name, base_url, api_key_enc FROM providers WHERE id = ?",
+    "SELECT id, name, base_url, api_key_enc, platform_id, adapter_type, adapter_config_json
+    FROM providers WHERE id = ?",
   ).bind(providerId).first<{ id: number; name: string; base_url: string; api_key_enc: string }>();
   if (!provider) throw new Error("Provider not found");
   const apiKey = await decryptSecret(env, provider.api_key_enc);
@@ -1075,7 +1081,7 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
 
   if (url.pathname === "/admin/providers" && request.method === "GET") {
     const { results } = await env.DB.prepare(
-      "SELECT id, name, base_url, model, model_alias, enabled, priority FROM providers ORDER BY priority, id",
+      "SELECT id, name, base_url, model, model_alias, platform_id, adapter_type, adapter_config_json, enabled, priority FROM providers ORDER BY priority, id",
     ).all();
     return json({ data: results });
   }
@@ -1093,10 +1099,16 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
     try {
       const normalizedUrl = normalizeBaseUrl(base_url as string);
       const encrypted = await encryptSecret(env, api_key as string);
+      const adapterSelection = parseProviderAdapterSelection({
+        platformId: input.platform_id,
+        adapterType: input.adapter_type,
+        config: input.adapter_config,
+      });
+      if (!adapterSelection.ok) return error(adapterSelection.message, 400, adapterSelection.code);
       const priority = Number.isInteger(input.priority) ? Number(input.priority) : 100;
       const result = await env.DB.prepare(
-        "INSERT INTO providers (name, base_url, model, model_alias, api_key_enc, enabled, priority) VALUES (?, ?, ?, ?, ?, 1, ?)",
-      ).bind(name, normalizedUrl, model, model_alias, encrypted, priority).run();
+        "INSERT INTO providers (name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json) VALUES (?, ?, ?, ?, ?, 1, ?, 'custom', 'openai_compatible', ?)",
+      ).bind(name, normalizedUrl, model, model_alias, encrypted, priority, adapterSelection.value.configJson).run();
       return json({ success: true, id: result.meta.last_row_id }, 201);
     } catch (cause) {
       return error(cause instanceof Error ? cause.message : "Could not save provider");
@@ -1138,7 +1150,7 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
   const providerMatch = url.pathname.match(/^\/admin\/providers\/(\d+)$/);
   if (providerMatch && request.method === "GET") {
     const provider = await env.DB.prepare(`
-      SELECT id, name, base_url, model, model_alias, enabled, priority, created_at
+      SELECT id, name, base_url, model, model_alias, platform_id, adapter_type, adapter_config_json, enabled, priority, created_at
       FROM providers WHERE id = ?
     `).bind(Number(providerMatch[1])).first();
     return provider ? json(provider) : error("Provider not found", 404, "provider_not_found");
