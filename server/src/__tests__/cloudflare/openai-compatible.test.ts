@@ -3,6 +3,7 @@ import {
   buildOpenAICompatibleRequest,
   copyOpenAICompatibleResponseHeaders,
   createOpenAICompatibleResponse,
+  shouldFallbackToNextProvider,
 } from '../../../../cloudflare/worker/src/openai-compatible.js';
 
 describe('OpenAI-compatible request golden fixtures', () => {
@@ -162,5 +163,15 @@ describe('OpenAI-compatible response golden fixtures', () => {
     expect(response.headers.get('x-freellmapi-model')).toBe('vendor/model-a');
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await response.text()).toBe(chunks.join(''));
+  });
+});
+
+describe('provider fallback status policy', () => {
+  it.each([408, 425, 429, 500, 502, 503, 599])('tries another provider for transient HTTP %i', (status) => {
+    expect(shouldFallbackToNextProvider(status)).toBe(true);
+  });
+
+  it.each([200, 301, 400, 401, 403, 404, 422, 499, 600])('does not retry client or nonstandard HTTP %i', (status) => {
+    expect(shouldFallbackToNextProvider(status)).toBe(false);
   });
 });
