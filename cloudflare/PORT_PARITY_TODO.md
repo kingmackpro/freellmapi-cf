@@ -28,6 +28,7 @@
 ## P1 — dashboard/API parity
 
 - [ ] **Provider key CRUD** — add the original `/api/keys` family: add/import/preview/export/reveal, per-key model scope, custom endpoint discovery/probe, platform actions and deletion. Preserve reauthentication for sensitive exports and never expose secrets in normal list responses.
+- [ ] **Provider-key file import/export** — restore the original multi-file importer (`.env`, JSON, JSONC, CSV, Markdown and text), server-side parsing, preview with detected provider/key names, duplicate detection, per-key selection/editing, secure encrypted persistence, partial-failure reporting, and exports as JSON/`.env`/CSV. Do not confuse this with `/admin/import-config`, which only imports custom provider model definitions.
 - [ ] **Provider catalog and health UI APIs** — implement `/api/keys/providers`, `/api/health`, check-one/check-all, cooldown check-in and status filters.
 - [ ] **Settings APIs** — compression settings/stats/preview, Gemini and Anthropic model maps, agent compatibility, MCP enablement, URL tokens, update-check preferences and proxy settings.
 - [ ] **Auth lifecycle** — complete forgot/reset password, change password/email, OIDC identity and reauthentication flows, rate limits and session invalidation.
