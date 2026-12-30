@@ -31,6 +31,11 @@ export const OPENAI_COMPATIBLE_PROVIDER_PLATFORMS = {
   routeway: { name: "Routeway", baseUrl: "https://api.routeway.ai/v1" },
   navy: { name: "NavyAI", baseUrl: "https://api.navy/v1" },
   xkiro: { name: "xKiro", baseUrl: "https://api.xkiro.com/v1" },
+  cheapllm: { name: "cheapllm.shop", baseUrl: "https://cheapllm.shop/v1" },
+  tokenreply: { name: "TokenReply", baseUrl: "https://api.tokenreply.com/v1" },
+  radeon: { name: "AMD Radeon Cloud", baseUrl: "https://developer.amd.com.cn/radeon/api/v1" },
+  nvidia: { name: "NVIDIA NIM", baseUrl: "https://integrate.api.nvidia.com/v1" },
+  openrouter: { name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
 } as const;
 export type OpenAICompatibleProviderPlatform = keyof typeof OPENAI_COMPATIBLE_PROVIDER_PLATFORMS;
 export type SupportedProviderPlatform = "custom" | OpenAICompatibleProviderPlatform;
