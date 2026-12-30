@@ -80,7 +80,11 @@ async function encryptionKey(env: Env): Promise<CryptoKey> {
   if (!encoded) throw new Error("Encryption key is not initialized. Complete dashboard setup first.");
   const raw = base64ToBytes(encoded);
   if (raw.byteLength !== 32) throw new Error("Encryption key must contain 32 bytes");
-  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+  // Copy into an owned ArrayBuffer: modern TypeScript DOM definitions no longer
+  // accept Uint8Array<ArrayBufferLike> as a WebCrypto BufferSource.
+  const rawBuffer = new ArrayBuffer(raw.byteLength);
+  new Uint8Array(rawBuffer).set(raw);
+  return crypto.subtle.importKey("raw", rawBuffer, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
 async function encryptSecret(env: Env, secret: string): Promise<string> {
@@ -98,8 +102,12 @@ async function encryptSecret(env: Env, secret: string): Promise<string> {
 
 async function decryptSecret(env: Env, encrypted: string): Promise<string> {
   const bytes = base64ToBytes(encrypted);
-  const iv = bytes.slice(0, 12);
-  const ciphertext = bytes.slice(12);
+  const ivBytes = bytes.slice(0, 12);
+  const ciphertextBytes = bytes.slice(12);
+  const iv = new ArrayBuffer(ivBytes.byteLength);
+  new Uint8Array(iv).set(ivBytes);
+  const ciphertext = new ArrayBuffer(ciphertextBytes.byteLength);
+  new Uint8Array(ciphertext).set(ciphertextBytes);
   const plaintext = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv },
     await encryptionKey(env),
