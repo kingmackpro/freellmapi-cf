@@ -88,15 +88,17 @@ async function encryptionKey(env: Env): Promise<CryptoKey> {
 }
 
 async function encryptSecret(env: Env, secret: string): Promise<string> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ivBytes = crypto.getRandomValues(new Uint8Array(12));
+  const iv = new ArrayBuffer(ivBytes.byteLength);
+  new Uint8Array(iv).set(ivBytes);
   const ciphertext = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
     await encryptionKey(env),
     new TextEncoder().encode(secret),
   );
   const combined = new Uint8Array(iv.length + ciphertext.byteLength);
-  combined.set(iv);
-  combined.set(new Uint8Array(ciphertext), iv.length);
+  combined.set(ivBytes);
+  combined.set(new Uint8Array(ciphertext), ivBytes.length);
   return btoa(String.fromCharCode(...combined));
 }
 
@@ -203,7 +205,9 @@ function randomToken(bytes = 32): string {
 
 async function passwordHash(password: string, salt: Uint8Array): Promise<string> {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 310000, hash: "SHA-256" }, key, 256);
+  const saltBuffer = new ArrayBuffer(salt.byteLength);
+  new Uint8Array(saltBuffer).set(salt);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: saltBuffer, iterations: 310000, hash: "SHA-256" }, key, 256);
   return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
