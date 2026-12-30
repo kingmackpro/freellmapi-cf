@@ -78,7 +78,7 @@ class WorkerProviderDispatchTests(unittest.TestCase):
 
     def test_chat_query_selects_only_implemented_platforms(self):
         rows = self.db.execute(load_chat_provider_query(), ("shared-alias",)).fetchall()
-        self.assertEqual([row[0] for row in rows], list(range(1, 28)))
+        self.assertEqual([row[0] for row in rows], list(range(1, 8)) + list(range(12, 33)))
         self.assertEqual(tuple(SUPPORTED), tuple(row[8] for row in rows))
 
     def test_model_catalog_embeddings_and_moderation_share_allowlist(self):
