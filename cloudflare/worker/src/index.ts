@@ -613,7 +613,84 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     return new Response(JSON.stringify({ success: true }), {
       headers: { ...JSON_HEADERS, "set-cookie": "flc_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0" },
     });
+  }  if (url.pathname === "/api/keys/preview" && request.method === "POST") {
+    try {
+      const form = await request.formData();
+      const files = form.getAll("files").filter((v): v is File => v instanceof File);
+      if (!files.length) return error("No files uploaded");
+      if (files.length > 10) return error("Too many files. Maximum is 10", 413);
+      const supported = new Set(["env","json","jsonc","md","txt","csv"]);
+      const keys: ImportedKey[] = [], skipped: string[] = [];
+      let totalBytes=0;
+      for (const file of files) {
+        const ext=file.name.toLowerCase().split(".").pop()||"";
+        totalBytes+=file.size;
+        if (!supported.has(ext)) return error("Unsupported file type: "+file.name);
+        if (file.size>5*1024*1024||totalBytes>5*1024*1024) return error("Import files exceed the 5MB total limit",413);
+        const parsed=parseImportText(await file.text(),file.name);
+        skipped.push(...parsed.skipped);
+        for(const item of parsed.keys) {
+          const platform=item.detectedPlatform;
+          if(platform && platform!=="custom" && !IMPORT_PLATFORMS.has(platform)) item.detectedPlatform=null;
+          let duplicate=false;
+          const hash=await sha256(item.keyValue.trim());
+          const rows=await env.DB.prepare("SELECT api_key_enc FROM providers").all<{api_key_enc:string}>();
+          for(const row of rows.results){try{if(await sha256(await decryptSecret(env,row.api_key_enc))===hash){duplicate=true;break;}}catch{}}
+          keys.push({...item,isDuplicate:duplicate});
+        }
+      }
+      return json({keys,total:keys.length,skipped,duplicates:keys.filter(k=>k.isDuplicate).length});
+    } catch(cause) { return error(cause instanceof Error?cause.message:"Could not preview import"); }
   }
+  if (url.pathname === "/api/keys/import-selected" && request.method === "POST") {
+    let input:{keys?:unknown};
+    try{input=await request.json() as {keys?:unknown};}catch{return error("Request body must be valid JSON");}
+    if(!Array.isArray(input.keys)||input.keys.length>1000)return error("keys must be an array with at most 1000 entries");
+    let imported=0,modelsRegistered=0;
+    const errors:Array<{key:string;error:string}>=[];
+    const seen=new Set<string>();
+    for(const raw of input.keys){
+      if(!raw||typeof raw!=="object"){errors.push({key:"unknown",error:"Invalid key entry"});continue;}
+      const item=raw as {keyName?:unknown;keyValue?:unknown;platform?:unknown;baseUrl?:unknown;models?:unknown};
+      const label=typeof item.keyName==="string"?item.keyName.trim().slice(0,200):String(item.platform||"imported");
+      const value=typeof item.keyValue==="string"?item.keyValue.trim():"";
+      const platform=typeof item.platform==="string"?item.platform.toLowerCase():"";
+      if(!value){errors.push({key:label,error:"Key value is required"});continue;}
+      if(platform==="custom"){
+        if(typeof item.baseUrl!=="string"||!Array.isArray(item.models)||!item.models.length){errors.push({key:label,error:"Custom providers require a base URL and at least one model"});continue;}
+        try{
+          const base=normalizeBaseUrl(item.baseUrl);
+          const encrypted=await encryptSecret(env,value);
+          for(const model of item.models.slice(0,200)){
+            const id=typeof model==="string"?model:(model&&typeof model==="object"&&typeof (model as any).id==="string"?(model as any).id:"");
+            if(!id.trim())continue;
+            await env.DB.prepare("INSERT INTO providers (name,base_url,model,model_alias,api_key_enc,enabled,priority,platform_id,adapter_type,adapter_config_json) VALUES (?,?,?,?,?,1,100,'custom','openai_compatible','{}')")
+              .bind(label||"Imported custom endpoint",base,id.trim(),id.trim(),encrypted).run();
+            imported++;modelsRegistered++;
+          }
+        }catch(cause){errors.push({key:label,error:cause instanceof Error?cause.message:"Custom endpoint import failed"});}
+        continue;
+      }
+      if(!IMPORT_PLATFORMS.has(platform)){errors.push({key:label,error:"Unsupported provider: "+platform});continue;}
+      const hash=await sha256(value);
+      if(seen.has(hash)){errors.push({key:label,error:"Duplicate key in this import"});continue;}
+      const existing=await env.DB.prepare("SELECT api_key_enc FROM providers").all<{api_key_enc:string}>();
+      let duplicate=false;
+      for(const row of existing.results){try{if(await sha256(await decryptSecret(env,row.api_key_enc))===hash){duplicate=true;break;}}catch{}}
+      if(duplicate){errors.push({key:label,error:"Duplicate key — already exists"});continue;}
+      const templates=await env.DB.prepare("SELECT name,base_url,model,model_alias,priority,adapter_type,adapter_config_json FROM providers WHERE platform_id=? ORDER BY priority,id").bind(platform).all<{name:string;base_url:string;model:string;model_alias:string;priority:number;adapter_type:string;adapter_config_json:string}>();
+      if(!templates.results.length){errors.push({key:label,error:"No model entries are configured for this provider yet. Add/sync its models first, then import the key."});continue;}
+      const encrypted=await encryptSecret(env,value);
+      for(const p of templates.results){
+        await env.DB.prepare("INSERT INTO providers (name,base_url,model,model_alias,api_key_enc,enabled,priority,platform_id,adapter_type,adapter_config_json) VALUES (?,?,?,?,?,1,?,?,?,?)")
+          .bind(p.name,p.base_url,p.model,p.model_alias,encrypted,p.priority,platform,p.adapter_type,p.adapter_config_json).run();
+      }
+      seen.add(hash);imported++;
+    }
+    return json({imported,modelsRegistered,errors,total:input.keys.length});
+  }
+
+
   return null;
 }
 
@@ -1240,83 +1317,6 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
   if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
 
 
-
-  if (url.pathname === "/api/keys/preview" && request.method === "POST") {
-    try {
-      const form = await request.formData();
-      const files = form.getAll("files").filter((v): v is File => v instanceof File);
-      if (!files.length) return error("No files uploaded");
-      if (files.length > 10) return error("Too many files. Maximum is 10", 413);
-      const supported = new Set(["env","json","jsonc","md","txt","csv"]);
-      const keys: ImportedKey[] = [], skipped: string[] = [];
-      let totalBytes=0;
-      for (const file of files) {
-        const ext=file.name.toLowerCase().split(".").pop()||"";
-        totalBytes+=file.size;
-        if (!supported.has(ext)) return error("Unsupported file type: "+file.name);
-        if (file.size>5*1024*1024||totalBytes>5*1024*1024) return error("Import files exceed the 5MB total limit",413);
-        const parsed=parseImportText(await file.text(),file.name);
-        skipped.push(...parsed.skipped);
-        for(const item of parsed.keys) {
-          const platform=item.detectedPlatform;
-          if(platform && platform!=="custom" && !IMPORT_PLATFORMS.has(platform)) item.detectedPlatform=null;
-          let duplicate=false;
-          const hash=await sha256(item.keyValue.trim());
-          const rows=await env.DB.prepare("SELECT api_key_enc FROM providers").all<{api_key_enc:string}>();
-          for(const row of rows.results){try{if(await sha256(await decryptSecret(env,row.api_key_enc))===hash){duplicate=true;break;}}catch{}}
-          keys.push({...item,isDuplicate:duplicate});
-        }
-      }
-      return json({keys,total:keys.length,skipped,duplicates:keys.filter(k=>k.isDuplicate).length});
-    } catch(cause) { return error(cause instanceof Error?cause.message:"Could not preview import"); }
-  }
-  if (url.pathname === "/api/keys/import-selected" && request.method === "POST") {
-    let input:{keys?:unknown};
-    try{input=await request.json() as {keys?:unknown};}catch{return error("Request body must be valid JSON");}
-    if(!Array.isArray(input.keys)||input.keys.length>1000)return error("keys must be an array with at most 1000 entries");
-    let imported=0,modelsRegistered=0;
-    const errors:Array<{key:string;error:string}>=[];
-    const seen=new Set<string>();
-    for(const raw of input.keys){
-      if(!raw||typeof raw!=="object"){errors.push({key:"unknown",error:"Invalid key entry"});continue;}
-      const item=raw as {keyName?:unknown;keyValue?:unknown;platform?:unknown;baseUrl?:unknown;models?:unknown};
-      const label=typeof item.keyName==="string"?item.keyName.trim().slice(0,200):String(item.platform||"imported");
-      const value=typeof item.keyValue==="string"?item.keyValue.trim():"";
-      const platform=typeof item.platform==="string"?item.platform.toLowerCase():"";
-      if(!value){errors.push({key:label,error:"Key value is required"});continue;}
-      if(platform==="custom"){
-        if(typeof item.baseUrl!=="string"||!Array.isArray(item.models)||!item.models.length){errors.push({key:label,error:"Custom providers require a base URL and at least one model"});continue;}
-        try{
-          const base=normalizeBaseUrl(item.baseUrl);
-          const encrypted=await encryptSecret(env,value);
-          for(const model of item.models.slice(0,200)){
-            const id=typeof model==="string"?model:(model&&typeof model==="object"&&typeof (model as any).id==="string"?(model as any).id:"");
-            if(!id.trim())continue;
-            await env.DB.prepare("INSERT INTO providers (name,base_url,model,model_alias,api_key_enc,enabled,priority,platform_id,adapter_type,adapter_config_json) VALUES (?,?,?,?,?,1,100,'custom','openai_compatible','{}')")
-              .bind(label||"Imported custom endpoint",base,id.trim(),id.trim(),encrypted).run();
-            imported++;modelsRegistered++;
-          }
-        }catch(cause){errors.push({key:label,error:cause instanceof Error?cause.message:"Custom endpoint import failed"});}
-        continue;
-      }
-      if(!IMPORT_PLATFORMS.has(platform)){errors.push({key:label,error:"Unsupported provider: "+platform});continue;}
-      const hash=await sha256(value);
-      if(seen.has(hash)){errors.push({key:label,error:"Duplicate key in this import"});continue;}
-      const existing=await env.DB.prepare("SELECT api_key_enc FROM providers").all<{api_key_enc:string}>();
-      let duplicate=false;
-      for(const row of existing.results){try{if(await sha256(await decryptSecret(env,row.api_key_enc))===hash){duplicate=true;break;}}catch{}}
-      if(duplicate){errors.push({key:label,error:"Duplicate key — already exists"});continue;}
-      const templates=await env.DB.prepare("SELECT name,base_url,model,model_alias,priority,adapter_type,adapter_config_json FROM providers WHERE platform_id=? ORDER BY priority,id").bind(platform).all<{name:string;base_url:string;model:string;model_alias:string;priority:number;adapter_type:string;adapter_config_json:string}>();
-      if(!templates.results.length){errors.push({key:label,error:"No model entries are configured for this provider yet. Add/sync its models first, then import the key."});continue;}
-      const encrypted=await encryptSecret(env,value);
-      for(const p of templates.results){
-        await env.DB.prepare("INSERT INTO providers (name,base_url,model,model_alias,api_key_enc,enabled,priority,platform_id,adapter_type,adapter_config_json) VALUES (?,?,?,?,?,1,?,?,?,?)")
-          .bind(p.name,p.base_url,p.model,p.model_alias,encrypted,p.priority,platform,p.adapter_type,p.adapter_config_json).run();
-      }
-      seen.add(hash);imported++;
-    }
-    return json({imported,modelsRegistered,errors,total:input.keys.length});
-  }
 
   if (url.pathname === "/admin/overview" && request.method === "GET") {
     const providers = await env.DB.prepare("SELECT COUNT(*) AS count FROM providers").first<{ count: number }>();
