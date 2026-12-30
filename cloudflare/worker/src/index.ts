@@ -640,6 +640,8 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     const rows=await env.DB.prepare("SELECT platform_id,api_key_enc,name,base_url FROM providers ORDER BY platform_id,id").all<{platform_id:string;api_key_enc:string;name:string;base_url:string}>();
     const seen=new Set<string>(), keys:Array<{platform:string;key:string;label:string;baseUrl?:string}>=[];
     for(const row of rows.results){try{const key=await decryptSecret(env,row.api_key_enc);if(!key||key==="no-key")continue;const identity=row.platform_id+":"+await sha256(key);if(seen.has(identity))continue;seen.add(identity);keys.push({platform:row.platform_id,key,label:row.name,...(row.platform_id==="custom"?{baseUrl:row.base_url}:{})});}catch{}}
+    const importedRows=await env.DB.prepare("SELECT platform_id,label,key_enc,key_hash FROM provider_keys WHERE enabled=1 ORDER BY platform_id,id").all<{platform_id:string;label:string;key_enc:string;key_hash:string}>();
+    for(const row of importedRows.results){const identity=row.platform_id+":"+row.key_hash;if(seen.has(identity))continue;try{const key=await decryptSecret(env,row.key_enc);seen.add(identity);keys.push({platform:row.platform_id,key,label:row.label});}catch{}}
     if(!keys.length)return error("No provider keys to export",404);
     let body="",type="application/json; charset=utf-8",filename="freellmapi-keys.json";
     if(format==="env"){type="text/plain; charset=utf-8";filename="freellmapi-keys.env";body=keys.map((k,i)=>k.platform==="custom"?"CUSTOM_"+(i+1)+"_BASE_URL="+k.baseUrl+"\nCUSTOM_"+(i+1)+"_KEY="+k.key:k.platform.toUpperCase()+"_KEY="+k.key).join("\n\n")+"\n";}
@@ -669,8 +671,12 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
           if(platform && platform!=="custom" && !IMPORT_PLATFORMS.has(platform)) item.detectedPlatform=null;
           let duplicate=false;
           const hash=await sha256(item.keyValue.trim());
-          const rows=await env.DB.prepare("SELECT api_key_enc FROM providers").all<{api_key_enc:string}>();
-          for(const row of rows.results){try{if(await sha256(await decryptSecret(env,row.api_key_enc))===hash){duplicate=true;break;}}catch{}}
+          const saved=platform?await env.DB.prepare("SELECT id FROM provider_keys WHERE platform_id=? AND key_hash=? LIMIT 1").bind(platform,hash).first():null;
+          if(saved)duplicate=true;
+          if(!duplicate){
+            const rows=await env.DB.prepare("SELECT api_key_enc FROM providers WHERE platform_id=?").bind(platform||"").all<{api_key_enc:string}>();
+            for(const row of rows.results){try{if(await sha256(await decryptSecret(env,row.api_key_enc))===hash){duplicate=true;break;}}catch{}}
+          }
           keys.push({...item,isDuplicate:duplicate});
         }
       }
