@@ -28,6 +28,9 @@ export const OPENAI_COMPATIBLE_PROVIDER_PLATFORMS = {
   volcengine: { name: "Volcengine Ark", baseUrl: "https://ark.cn-beijing.volces.com/api/v3" },
   longcat: { name: "LongCat", baseUrl: "https://api.longcat.chat/openai/v1" },
   xfyun: { name: "iFlytek Spark", baseUrl: "https://spark-api-open.xf-yun.com/v1" },
+  routeway: { name: "Routeway", baseUrl: "https://api.routeway.ai/v1" },
+  navy: { name: "NavyAI", baseUrl: "https://api.navy/v1" },
+  xkiro: { name: "xKiro", baseUrl: "https://api.xkiro.com/v1" },
 } as const;
 export type OpenAICompatibleProviderPlatform = keyof typeof OPENAI_COMPATIBLE_PROVIDER_PLATFORMS;
 export type SupportedProviderPlatform = "custom" | OpenAICompatibleProviderPlatform;
