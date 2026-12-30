@@ -27,7 +27,7 @@ describe("Worker provider adapter selection", () => {
   });
 
   it("accepts only the registered OpenAI-compatible native platform batch", () => {
-    for (const platformId of ["groq", "cerebras", "bai", "anyapi", "powertokens", "mistral", "kilo", "ovh", "huggingface", "ollama", "llm7", "opencode", "agnes", "reka", "siliconflow", "bazaarlink", "ainative", "aion", "requesty", "nara", "sealion", "orcarouter", "unorouter", "qianfan", "volcengine", "longcat", "xfyun", "routeway", "navy", "xkiro"]) {
+    for (const platformId of ["groq", "cerebras", "bai", "anyapi", "powertokens", "mistral", "kilo", "ovh", "huggingface", "ollama", "llm7", "opencode", "agnes", "reka", "siliconflow", "bazaarlink", "ainative", "aion", "requesty", "nara", "sealion", "orcarouter", "unorouter", "qianfan", "volcengine", "longcat", "xfyun", "routeway", "navy", "xkiro", "cheapllm", "tokenreply", "radeon", "nvidia", "openrouter"]) {
       expect(parseProviderAdapterSelection({ platformId, adapterType: "openai_compatible" }))
         .toMatchObject({ ok: true, value: { platformId, adapterType: "openai_compatible" } });
     }
