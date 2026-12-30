@@ -614,6 +614,7 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
       headers: { ...JSON_HEADERS, "set-cookie": "flc_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0" },
     });
   }  if (url.pathname === "/api/keys/export" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
     const password=request.headers.get("x-reauth-password")||"";
     if(!password)return error("Re-enter your dashboard password to export provider keys",403,"reauth_required");
     const admin=await env.DB.prepare("SELECT password_salt,password_hash FROM dashboard_admins WHERE id=1").first<{password_salt:string;password_hash:string}>();
@@ -633,6 +634,7 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     return new Response(body,{headers:{...CORS_HEADERS,"content-type":type,"content-disposition":"attachment; filename=\""+filename+"\"","cache-control":"no-store"}});
   }
   if (url.pathname === "/api/keys/preview" && request.method === "POST") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
     try {
       const form = await request.formData();
       const files = form.getAll("files").filter((v): v is File => v instanceof File);
@@ -662,6 +664,7 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     } catch(cause) { return error(cause instanceof Error?cause.message:"Could not preview import"); }
   }
   if (url.pathname === "/api/keys/import-selected" && request.method === "POST") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
     let input:{keys?:unknown};
     try{input=await request.json() as {keys?:unknown};}catch{return error("Request body must be valid JSON");}
     if(!Array.isArray(input.keys)||input.keys.length>1000)return error("keys must be an array with at most 1000 entries");
@@ -1252,12 +1255,7 @@ async function ensureDefaultKeylessProviders(env: Env): Promise<void> {
 }
 
 
-const IMPORT_PLATFORMS = new Set([
-  "groq","cerebras","bai","anyapi","powertokens","mistral","kilo","ovh","huggingface","ollama",
-  "llm7","opencode","agnes","reka","siliconflow","bazaarlink","ainative","aion","requesty","nara",
-  "sealion","orcarouter","unorouter","qianfan","volcengine","longcat","xfyun","routeway","navy",
-  "xkiro","cheapllm","tokenreply","radeon","nvidia","openrouter",
-]);
+const IMPORT_PLATFORMS = new Set(["aclide","speka","kenari","kiosapi","beatapi","halx","aisense","classifierdev","tanod","nutrient","apinex","iteracompute","typhoon","plugsky","inferbase","simplellm","llmtr","gizmo","blockrun","moondream","jamai","nabh","zro","novai","apify","varosity","cloudinary","nyckel","apiverve","speechflow","sttai","60db","meldport","numes","pinecone","mixlayer","gonkabroker","nagaai","gradium","rime","typecast","cartesia","silvr","stackbilt","toshiv","replicavox","freetts","voidai","meganova","kado","munito","freeinference","freemodel","google","groq","cerebras","sail","electronhub","experiential","router9","septor","clod","speechify","freeai","roboflow","blaze","lucidity","airforce","dreamprompting","waterfall","bai","radeon","nvidia","mistral","openrouter","cohere","cloudflare","zhipu","ollama","kilo","pollinations","ovh","llm7","huggingface","hfspaces","opencode","agnes","reka","siliconflow","routeway","bazaarlink","ainative","aion","requesty","navy","nara","sealion","orcarouter","unorouter","xkiro","anyapi","powertokens","puter","cheapllm","llmkiwi","tokenreply","modelscope","modelscopeintl","aihorde","qianfan","volcengine","longcat","xfyun"]);
 const IMPORT_PREFIXES: Record<string, string> = {
   GROQ:"groq", CEREBRAS:"cerebras", BAI:"bai", ANYAPI:"anyapi", POWERTOKENS:"powertokens",
   MISTRAL:"mistral", KILO:"kilo", OVH:"ovh", HUGGINGFACE:"huggingface", HF:"huggingface",
