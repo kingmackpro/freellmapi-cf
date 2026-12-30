@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "worker" / "migrations"
 WORKER_ENTRY = ROOT / "worker" / "src" / "index.ts"
 DASHBOARD = ROOT / "worker" / "src" / "dashboard.ts"
-SUPPORTED = ("custom", "groq", "cerebras", "bai", "anyapi", "powertokens", "mistral")
+SUPPORTED = ("custom", "groq", "cerebras", "bai", "anyapi", "powertokens", "mistral", "kilo", "ovh")
 
 
 def load_chat_provider_query() -> str:
@@ -39,6 +39,8 @@ class WorkerProviderDispatchTests(unittest.TestCase):
             ("anyapi", "openai_compatible", 1, 50),
             ("powertokens", "openai_compatible", 1, 60),
             ("mistral", "openai_compatible", 1, 70),
+            ("kilo", "openai_compatible", 1, 75),
+            ("ovh", "openai_compatible", 1, 76),
             ("google", "native_google", 1, 80),
             ("google", "openai_compatible", 1, 90),
             ("unknown", "openai_compatible", 1, 100),
@@ -57,12 +59,12 @@ class WorkerProviderDispatchTests(unittest.TestCase):
 
     def test_chat_query_selects_only_implemented_platforms(self):
         rows = self.db.execute(load_chat_provider_query(), ("shared-alias",)).fetchall()
-        self.assertEqual([row[0] for row in rows], list(range(1, 8)))
+        self.assertEqual([row[0] for row in rows], list(range(1, 10)))
         self.assertEqual(tuple(SUPPORTED), tuple(row[8] for row in rows))
 
     def test_model_catalog_embeddings_and_moderation_share_allowlist(self):
         source = WORKER_ENTRY.read_text(encoding="utf-8")
-        expected = "platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral')"
+        expected = "platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh')"
         self.assertGreaterEqual(source.count(expected), 5)
 
     def test_provider_creation_checks_registered_platform_endpoint_and_admin_route(self):
@@ -70,6 +72,8 @@ class WorkerProviderDispatchTests(unittest.TestCase):
         self.assertIn('import { DASHBOARD_HTML } from "./dashboard.js";', source)
         self.assertIn('url.pathname === "/admin" || url.pathname === "/admin/"', source)
         self.assertIn("isCanonicalProviderBaseUrl(adapterSelection.value.platformId, normalizedUrl)", source)
+        self.assertIn("ensureDefaultKeylessProviders(env)", source)
+        self.assertIn('apiKey === "no-key" && isKeylessProvider(provider.platform_id)', source)
         self.assertIn("adapterSelection.value.platformId, adapterSelection.value.configJson", source)
 
     def test_dashboard_exposes_the_same_six_platform_choices(self):
