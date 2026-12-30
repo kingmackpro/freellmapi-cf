@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "worker" / "migrations"
 WORKER_ENTRY = ROOT / "worker" / "src" / "index.ts"
 DASHBOARD = ROOT / "worker" / "src" / "dashboard.ts"
-SUPPORTED = ("custom", "groq", "cerebras", "bai", "anyapi", "powertokens", "mistral", "kilo", "ovh", "huggingface", "ollama", "llm7", "opencode", "agnes", "reka", "siliconflow", "bazaarlink", "ainative", "aion", "requesty", "nara", "sealion", "orcarouter", "unorouter", "qianfan", "volcengine", "longcat", "xfyun")
+SUPPORTED = ("custom", "groq", "cerebras", "bai", "anyapi", "powertokens", "mistral", "kilo", "ovh", "huggingface", "ollama", "llm7", "opencode", "agnes", "reka", "siliconflow", "bazaarlink", "ainative", "aion", "requesty", "nara", "sealion", "orcarouter", "unorouter", "qianfan", "volcengine", "longcat", "xfyun", "routeway", "navy", "xkiro")
 
 
 def load_chat_provider_query() -> str:
@@ -60,6 +60,9 @@ class WorkerProviderDispatchTests(unittest.TestCase):
             ("volcengine", "openai_compatible", 1, 93),
             ("longcat", "openai_compatible", 1, 94),
             ("xfyun", "openai_compatible", 1, 95),
+            ("routeway", "openai_compatible", 1, 96),
+            ("navy", "openai_compatible", 1, 97),
+            ("xkiro", "openai_compatible", 1, 98),
             ("google", "native_google", 1, 80),
             ("google", "openai_compatible", 1, 90),
             ("unknown", "openai_compatible", 1, 100),
@@ -78,12 +81,12 @@ class WorkerProviderDispatchTests(unittest.TestCase):
 
     def test_chat_query_selects_only_implemented_platforms(self):
         rows = self.db.execute(load_chat_provider_query(), ("shared-alias",)).fetchall()
-        self.assertEqual([row[0] for row in rows], list(range(1, 8)) + list(range(12, 33)))
+        self.assertEqual([row[0] for row in rows], list(range(1, 8)) + list(range(12, 36)))
         self.assertEqual(tuple(SUPPORTED), tuple(row[8] for row in rows))
 
     def test_model_catalog_embeddings_and_moderation_share_allowlist(self):
         source = WORKER_ENTRY.read_text(encoding="utf-8")
-        expected = "platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun')"
+        expected = "platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun', 'routeway', 'navy', 'xkiro')"
         self.assertGreaterEqual(source.count(expected), 5)
 
     def test_provider_creation_checks_registered_platform_endpoint_and_admin_route(self):
