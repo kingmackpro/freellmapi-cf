@@ -2,7 +2,7 @@ import { DASHBOARD_HTML } from "./dashboard.js";
 import { fetchProviderWithHeaderTimeout, normalizeHostedProviderBaseUrl } from "./provider-transport.js";
 import { buildOpenAICompatibleRequest, createOpenAICompatibleResponse, shouldFallbackToNextProvider } from "./openai-compatible.js";
 import { providerCooldownMs } from "./provider-cooldown.js";
-import { isCanonicalProviderBaseUrl, isSupportedProviderAdapter, parseProviderAdapterSelection } from "./provider-adapter.js";
+import { OPENAI_COMPATIBLE_PROVIDER_PLATFORMS, isCanonicalProviderBaseUrl, isSupportedProviderAdapter, parseProviderAdapterSelection } from "./provider-adapter.js";
 import { buildChatBodyFromLegacyCompletion, createLegacyCompletionResponse } from "./legacy-completions.js";
 import { buildChatBodyFromGemini, createGeminiResponse } from "./gemini-compat.js";
 import { buildChatBodyFromAnthropic, createAnthropicResponse } from "./anthropic-compat.js";
@@ -341,6 +341,29 @@ async function regenerateUnifiedApiKey(env: Env): Promise<string> {
   return key;
 }
 
+async function probeProviderKey(env: Env, row: {id:number;platform_id:string;key_enc:string}): Promise<{status:"healthy"|"invalid"|"rate_limited"|"error";httpStatus:number|null;latencyMs:number;message:string|null}> {
+  const started=Date.now();
+  const platform=row.platform_id as keyof typeof OPENAI_COMPATIBLE_PROVIDER_PLATFORMS;
+  const config=OPENAI_COMPATIBLE_PROVIDER_PLATFORMS[platform];
+  if(!config)return {status:"error",httpStatus:null,latencyMs:0,message:"No health-check adapter is available for this provider yet"};
+  let key:string;
+  try{key=await decryptSecret(env,row.key_enc);}catch{return {status:"error",httpStatus:null,latencyMs:Date.now()-started,message:"Could not decrypt stored credential"};}
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),10_000);
+  try{
+    const response=await fetch(config.baseUrl.replace(/\\/+$/,"")+"/models",{
+      method:"GET",headers:{authorization:"Bearer "+key,accept:"application/json"},signal:controller.signal,redirect:"error",
+    });
+    const latencyMs=Date.now()-started;
+    if(response.status===401||response.status===403)return {status:"invalid",httpStatus:response.status,latencyMs,message:"Provider rejected the credential"};
+    if(response.status===429)return {status:"rate_limited",httpStatus:429,latencyMs,message:"Provider rate-limited the health check"};
+    if(response.ok)return {status:"healthy",httpStatus:response.status,latencyMs,message:null};
+    return {status:"error",httpStatus:response.status,latencyMs,message:"Provider health endpoint returned HTTP "+response.status};
+  }catch(cause){
+    return {status:"error",httpStatus:null,latencyMs:Date.now()-started,message:cause instanceof Error&&cause.name==="AbortError"?"Provider health check timed out":"Provider health endpoint could not be reached"};
+  }finally{clearTimeout(timer);}
+}
+
 async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Response | null> {
   if (url.pathname === "/api/auth/status" && request.method === "GET") {
     const admin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
@@ -613,7 +636,38 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     return new Response(JSON.stringify({ success: true }), {
       headers: { ...JSON_HEADERS, "set-cookie": "flc_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0" },
     });
-  }  if (url.pathname === "/api/keys" && request.method === "GET") {
+  }  if (url.pathname === "/api/health" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required",401,"authentication_error");
+    const rows=await env.DB.prepare("SELECT platform_id,COUNT(*) AS total_keys,SUM(CASE WHEN enabled=1 THEN 1 ELSE 0 END) AS enabled_keys,SUM(CASE WHEN status='healthy' THEN 1 ELSE 0 END) AS healthy_keys,SUM(CASE WHEN status='invalid' THEN 1 ELSE 0 END) AS invalid_keys,SUM(CASE WHEN status='rate_limited' THEN 1 ELSE 0 END) AS rate_limited_keys,SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS error_keys,SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END) AS unknown_keys FROM provider_keys GROUP BY platform_id").all<{platform_id:string;total_keys:number;enabled_keys:number;healthy_keys:number;invalid_keys:number;rate_limited_keys:number;error_keys:number;unknown_keys:number}>();
+    const keys=await env.DB.prepare("SELECT id,platform_id,label,status,enabled,created_at,last_checked_at,last_healthy_at,last_health_error,last_latency_ms FROM provider_keys ORDER BY platform_id,created_at DESC").all();
+    return json({platforms:rows.results.map(r=>({platform:r.platform_id,totalKeys:r.total_keys,enabledKeys:r.enabled_keys,healthyKeys:r.healthy_keys,invalidKeys:r.invalid_keys,rateLimitedKeys:r.rate_limited_keys,errorKeys:r.error_keys,unknownKeys:r.unknown_keys})),keys:keys.results});
+  }
+  if (url.pathname.startsWith("/api/health/check/") && request.method === "POST") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required",401,"authentication_error");
+    const id=Number(url.pathname.slice("/api/health/check/".length));
+    if(!Number.isSafeInteger(id)||id<1)return error("Invalid provider key id");
+    const row=await env.DB.prepare("SELECT id,platform_id,key_enc FROM provider_keys WHERE id=?").bind(id).first<{id:number;platform_id:string;key_enc:string}>();
+    if(!row)return error("Provider key not found",404);
+    const result=await probeProviderKey(env,row);
+    await env.DB.prepare("UPDATE provider_keys SET status=?,last_checked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_healthy_at=CASE WHEN ?='healthy' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE last_healthy_at END,last_health_error=?,last_latency_ms=? WHERE id=?").bind(result.status,result.status,result.message,result.latencyMs,id).run();
+    return json({keyId:id,...result});
+  }
+  if (url.pathname === "/api/health/check-all" && request.method === "POST") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required",401,"authentication_error");
+    const rows=await env.DB.prepare("SELECT id,platform_id,key_enc FROM provider_keys WHERE enabled=1 ORDER BY platform_id,id").all<{id:number;platform_id:string;key_enc:string}>();
+    const results=[];
+    for(let i=0;i<rows.results.length;i+=4){
+      const batch=rows.results.slice(i,i+4);
+      const checked=await Promise.all(batch.map(async row=>{
+        const result=await probeProviderKey(env,row);
+        await env.DB.prepare("UPDATE provider_keys SET status=?,last_checked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_healthy_at=CASE WHEN ?='healthy' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE last_healthy_at END,last_health_error=?,last_latency_ms=? WHERE id=?").bind(result.status,result.status,result.message,result.latencyMs,row.id).run();
+        return {keyId:row.id,platform:row.platform_id,...result};
+      }));
+      results.push(...checked);
+    }
+    return json({success:true,checked:results.length,results});
+  }
+  if (url.pathname === "/api/keys" && request.method === "GET") {
     if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
     const rows=await env.DB.prepare("SELECT id,platform_id,label,key_enc,enabled,status,created_at,last_checked_at,last_health_error FROM provider_keys ORDER BY platform_id,id").all<{id:number;platform_id:string;label:string;key_enc:string;enabled:number;status:string;created_at:string;last_checked_at:string|null;last_health_error:string|null}>();
     const data=await Promise.all(rows.results.map(async row=>{
