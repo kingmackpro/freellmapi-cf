@@ -616,8 +616,12 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
   }  if (url.pathname === "/api/keys" && request.method === "GET") {
     if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
     const rows=await env.DB.prepare("SELECT id,platform_id,label,key_enc,enabled,status,created_at,last_checked_at,last_health_error FROM provider_keys ORDER BY platform_id,id").all<{id:number;platform_id:string;label:string;key_enc:string;enabled:number;status:string;created_at:string;last_checked_at:string|null;last_health_error:string|null}>();
-    const data=rows.results.map(row=>({id:row.id,platform:row.platform_id,label:row.label,maskedKey:"••••••••"+(row.key_enc?"stored":""),baseUrl:null,status:row.status,enabled:!!row.enabled,keyless:false,exportable:true,createdAt:row.created_at,lastCheckedAt:row.last_checked_at,lastHealthError:row.last_health_error,modelScope:null}));
-    return json({data});
+    const data=await Promise.all(rows.results.map(async row=>{
+      let maskedKey="****";
+      try{const value=await decryptSecret(env,row.key_enc);maskedKey=value.length<=8?"****":value.slice(0,3)+"…"+value.slice(-4);}catch{maskedKey="[decrypt failed]";}
+      return {id:row.id,platform:row.platform_id,label:row.label,maskedKey,baseUrl:null,apiUrl:null,status:row.status,enabled:!!row.enabled,keyless:false,keyOptional:false,exportable:true,createdAt:row.created_at,lastCheckedAt:row.last_checked_at,lastHealthyAt:null,lastHealthError:row.last_health_error,modelScope:null,models:[]};
+    }));
+    return json(data);
   }
   if (url.pathname.startsWith("/api/keys/") && request.method === "DELETE") {
     if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
