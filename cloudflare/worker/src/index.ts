@@ -613,7 +613,26 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     return new Response(JSON.stringify({ success: true }), {
       headers: { ...JSON_HEADERS, "set-cookie": "flc_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0" },
     });
-  }  if (url.pathname === "/api/keys/preview" && request.method === "POST") {
+  }  if (url.pathname === "/api/keys/export" && request.method === "GET") {
+    const password=request.headers.get("x-reauth-password")||"";
+    if(!password)return error("Re-enter your dashboard password to export provider keys",403,"reauth_required");
+    const admin=await env.DB.prepare("SELECT password_salt,password_hash FROM dashboard_admins WHERE id=1").first<{password_salt:string;password_hash:string}>();
+    if(!admin)return error("Dashboard account is not configured",401,"authentication_error");
+    const candidate=await passwordHash(password,base64ToBytes(admin.password_salt));
+    if(!equalBytes(new TextEncoder().encode(candidate),new TextEncoder().encode(admin.password_hash)))return error("Dashboard password is incorrect",403,"reauth_failed");
+    const format=url.searchParams.get("format")||"json";
+    if(!["json","env","csv"].includes(format))return error("format must be json, env, or csv");
+    const rows=await env.DB.prepare("SELECT platform_id,api_key_enc,name,base_url FROM providers ORDER BY platform_id,id").all<{platform_id:string;api_key_enc:string;name:string;base_url:string}>();
+    const seen=new Set<string>(), keys:Array<{platform:string;key:string;label:string;baseUrl?:string}>=[];
+    for(const row of rows.results){try{const key=await decryptSecret(env,row.api_key_enc);if(!key||key==="no-key")continue;const identity=row.platform_id+":"+await sha256(key);if(seen.has(identity))continue;seen.add(identity);keys.push({platform:row.platform_id,key,label:row.name,...(row.platform_id==="custom"?{baseUrl:row.base_url}:{})});}catch{}}
+    if(!keys.length)return error("No provider keys to export",404);
+    let body="",type="application/json; charset=utf-8",filename="freellmapi-keys.json";
+    if(format==="env"){type="text/plain; charset=utf-8";filename="freellmapi-keys.env";body=keys.map((k,i)=>k.platform==="custom"?"CUSTOM_"+(i+1)+"_BASE_URL="+k.baseUrl+"\nCUSTOM_"+(i+1)+"_KEY="+k.key:k.platform.toUpperCase()+"_KEY="+k.key).join("\n\n")+"\n";}
+    else if(format==="csv"){type="text/csv; charset=utf-8";filename="freellmapi-keys.csv";const cell=(v:string)=>"\""+v.replace(/"/g,"\"\"")+"\"";body=["platform,key,label,base_url",...keys.map(k=>[k.platform,k.key,k.label,k.baseUrl||""].map(cell).join(","))].join("\n")+"\n";}
+    else body=JSON.stringify({version:1,exportedAt:new Date().toISOString(),source:"freellmapi",keys},null,2);
+    return new Response(body,{headers:{...CORS_HEADERS,"content-type":type,"content-disposition":"attachment; filename=\""+filename+"\"","cache-control":"no-store"}});
+  }
+  if (url.pathname === "/api/keys/preview" && request.method === "POST") {
     try {
       const form = await request.formData();
       const files = form.getAll("files").filter((v): v is File => v instanceof File);
