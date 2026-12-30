@@ -612,10 +612,10 @@ async function listModels(env: Env): Promise<Response> {
     SELECT p.model_alias AS id, 'model' AS object, COALESCE(CAST(strftime('%s', p.created_at) AS INTEGER), 0) AS created, p.name AS owned_by
     FROM providers p
     WHERE p.enabled = 1
-      AND p.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral') AND p.adapter_type = 'openai_compatible'
+      AND p.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh') AND p.adapter_type = 'openai_compatible'
       AND p.id = (
         SELECT p2.id FROM providers p2
-        WHERE p2.enabled = 1 AND p2.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral')
+        WHERE p2.enabled = 1 AND p2.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh')
           AND p2.adapter_type = 'openai_compatible' AND p2.model_alias = p.model_alias
         ORDER BY p2.priority ASC, p2.id ASC LIMIT 1
       )
@@ -628,7 +628,7 @@ async function getModel(env: Env, modelId: string): Promise<Response> {
   const model = await env.DB.prepare(`
     SELECT p.model_alias AS id, 'model' AS object, COALESCE(CAST(strftime('%s', p.created_at) AS INTEGER), 0) AS created, p.name AS owned_by
     FROM providers p
-    WHERE p.enabled = 1 AND p.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral') AND p.adapter_type = 'openai_compatible' AND p.model_alias = ?
+    WHERE p.enabled = 1 AND p.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh') AND p.adapter_type = 'openai_compatible' AND p.model_alias = ?
     ORDER BY p.priority ASC, p.id ASC LIMIT 1
   `).bind(modelId).first<{ id: string; object: string; created: number; owned_by: string }>();
   return model ? json(model) : error(`Model '${modelId}' not found`, 404, "model_not_found");
@@ -865,7 +865,7 @@ async function createEmbeddings(request: Request, env: Env): Promise<Response> {
   }
 
   const { results } = await env.DB.prepare(
-    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
   ).bind(body.model).all<ProviderRow & { model_alias: string }>();
   if (!results.length) return error(`Model '${body.model}' is not configured`, 404, "model_not_found");
 
@@ -932,7 +932,7 @@ async function createModeration(request: Request, env: Env): Promise<Response> {
     return error("Moderation input arrays must contain strings");
   }
   const { results } = await env.DB.prepare(
-    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
   ).bind(body.model).all<ProviderRow & { model_alias: string }>();
   if (!results.length) return error(`Model '${body.model}' is not configured`, 404, "model_not_found");
   const failures: string[] = [];
@@ -999,7 +999,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
   }
 
   const { results } = await env.DB.prepare(
-    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
   ).bind(body.model).all<ProviderRow & { model_alias: string }>();
 
   if (!results.length) {
@@ -1023,7 +1023,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
       const upstream = await fetchProviderWithHeaderTimeout(url, {
         method: "POST",
         headers: {
-          "authorization": `Bearer ${apiKey}`,
+          ...(apiKey === "no-key" && isKeylessProvider(provider.platform_id) ? {} : { "authorization": `Bearer ${apiKey}` }),
           "content-type": "application/json",
           "accept": request.headers.get("accept") || "application/json",
         },
@@ -1110,6 +1110,35 @@ async function inspectProviderCatalog(
   return { response, models };
 }
 
+
+const KEYLESS_PROVIDER_DEFAULTS = [
+  {
+    platformId: "kilo",
+    name: "Kilo Gateway",
+    baseUrl: "https://api.kilo.ai/api/gateway/v1",
+    model: "nvidia/nemotron-3-super-120b-a12b:free",
+    alias: "kilo/nvidia/nemotron-3-super-120b-a12b:free",
+    priority: 10,
+  },
+] as const;
+
+function isKeylessProvider(platformId: string): boolean {
+  return platformId === "kilo" || platformId === "ovh";
+}
+
+async function ensureDefaultKeylessProviders(env: Env): Promise<void> {
+  for (const item of KEYLESS_PROVIDER_DEFAULTS) {
+    const existing = await env.DB.prepare(
+      "SELECT id FROM providers WHERE platform_id = ? AND model_alias = ? LIMIT 1",
+    ).bind(item.platformId, item.alias).first();
+    if (existing) continue;
+    const encrypted = await encryptSecret(env, "no-key");
+    await env.DB.prepare(
+      "INSERT INTO providers (name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json) VALUES (?, ?, ?, ?, ?, 1, ?, ?, 'openai_compatible', ?)",
+    ).bind(item.name, item.baseUrl, item.model, item.alias, encrypted, item.priority, item.platformId, JSON.stringify({ keyless: true })).run();
+  }
+}
+
 async function adminRoute(request: Request, env: Env, url: URL): Promise<Response> {
   if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
 
@@ -1150,6 +1179,7 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
   }
 
   if (url.pathname === "/admin/providers" && request.method === "GET") {
+    await ensureDefaultKeylessProviders(env);
     const { results } = await env.DB.prepare(
       "SELECT id, name, base_url, model, model_alias, platform_id, adapter_type, adapter_config_json, enabled, priority FROM providers ORDER BY priority, id",
     ).all();
@@ -1162,13 +1192,13 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
     catch { return error("Request body must be valid JSON"); }
 
     const { name, base_url, model, model_alias, api_key } = input;
-    if (![name, base_url, model, model_alias, api_key].every((v) => typeof v === "string" && v.trim())) {
-      return error("name, base_url, model, model_alias and api_key are required");
+    if (![name, base_url, model, model_alias].every((v) => typeof v === "string" && v.trim()) || typeof api_key !== "string" || (!api_key.trim() && !isKeylessProvider(String(input.platform_id ?? "custom")))) {
+      return error("name, base_url, model and model_alias are required; API key may be blank only for supported keyless providers");
     }
 
     try {
       const normalizedUrl = normalizeBaseUrl(base_url as string);
-      const encrypted = await encryptSecret(env, api_key as string);
+      const encrypted = await encryptSecret(env, (api_key as string).trim() || "no-key");
       const adapterSelection = parseProviderAdapterSelection({
         platformId: input.platform_id,
         adapterType: input.adapter_type,
