@@ -1155,9 +1155,168 @@ async function ensureDefaultKeylessProviders(env: Env): Promise<void> {
   }
 }
 
+
+const IMPORT_PLATFORMS = new Set([
+  "groq","cerebras","bai","anyapi","powertokens","mistral","kilo","ovh","huggingface","ollama",
+  "llm7","opencode","agnes","reka","siliconflow","bazaarlink","ainative","aion","requesty","nara",
+  "sealion","orcarouter","unorouter","qianfan","volcengine","longcat","xfyun","routeway","navy",
+  "xkiro","cheapllm","tokenreply","radeon","nvidia","openrouter",
+]);
+const IMPORT_PREFIXES: Record<string, string> = {
+  GROQ:"groq", CEREBRAS:"cerebras", BAI:"bai", ANYAPI:"anyapi", POWERTOKENS:"powertokens",
+  MISTRAL:"mistral", KILO:"kilo", OVH:"ovh", HUGGINGFACE:"huggingface", HF:"huggingface",
+  OLLAMA:"ollama", LLM7:"llm7", OPENCODE:"opencode", AGNES:"agnes", REKA:"reka",
+  SILICONFLOW:"siliconflow", BAZAARLINK:"bazaarlink", AINATIVE:"ainative", AION:"aion",
+  REQUESTY:"requesty", NARA:"nara", SEALION:"sealion", ORCAROUTER:"orcarouter",
+  UNOROUTER:"unorouter", QIANFAN:"qianfan", VOLCENGINE:"volcengine", LONGCAT:"longcat",
+  XFYUN:"xfyun", ROUTEWAY:"routeway", NAVY:"navy", XKIRO:"xkiro", CHEAPLLM:"cheapllm",
+  TOKENREPLY:"tokenreply", RADEON:"radeon", NVIDIA:"nvidia", OPENROUTER:"openrouter",
+};
+type ImportedKey = { keyName: string; keyValue: string; detectedPlatform: string | null; prefix: string; baseUrl?: string; models?: Array<{id:string;supportsTools?:boolean;supportsVision?:boolean}>; isDuplicate: boolean };
+function stripJsonComments(source: string): string {
+  let out = "", quote = "", escaped = false, line = false, block = false;
+  for (let i=0;i<source.length;i++) {
+    const c=source[i], n=source[i+1];
+    if (line) { if (c==="\n") { line=false; out+=c; } else out+=" "; continue; }
+    if (block) { if (c==="*"&&n==="/") { out+="  "; i++; block=false; } else out+=c==="\n"?"\n":" "; continue; }
+    if (quote) { out+=c; if (escaped) escaped=false; else if (c==="\\") escaped=true; else if (c===quote) quote=""; continue; }
+    if (c==='"') { quote=c; out+=c; }
+    else if (c==="/"&&n==="/") { out+="  "; i++; line=true; }
+    else if (c==="/"&&n==="*") { out+="  "; i++; block=true; }
+    else out+=c;
+  }
+  return out;
+}
+function parseEnvPairs(source: string): Array<{name:string;value:string}> {
+  const rows:Array<{name:string;value:string}>=[];
+  for (const raw of source.split(/\r?\n/)) {
+    const m=raw.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (!m) continue;
+    let value=m[2].trim();
+    if ((value.startsWith('"')&&value.endsWith('"'))||(value.startsWith("'")&&value.endsWith("'"))) value=value.slice(1,-1);
+    else value=value.replace(/\s+#.*$/,"").trim();
+    if (value) rows.push({name:m[1],value});
+  }
+  return rows;
+}
+function inferImportedPlatform(name: string): {platform:string|null;prefix:string} {
+  const upper=name.toUpperCase().replace(/_(API_KEY|KEY|TOKEN|SECRET)(?:_\d+)?$/,"");
+  const platform=IMPORT_PREFIXES[upper] ?? null;
+  return {platform,prefix:upper};
+}
+function parseImportText(source: string, filename: string): {keys:Array<Omit<ImportedKey,"isDuplicate">>;skipped:string[]} {
+  const keys:Array<Omit<ImportedKey,"isDuplicate">>=[], skipped:string[]=[];
+  const ext=filename.toLowerCase().split(".").pop()||"";
+  if (ext==="json"||ext==="jsonc") {
+    let data:any;
+    try { let text=ext==="jsonc"?stripJsonComments(source):source; text=text.replace(/,\s*([}\]])/g,"$1"); data=JSON.parse(text); }
+    catch { throw new Error("Invalid JSON/JSONC file"); }
+    const rows=Array.isArray(data)?data:Array.isArray(data?.keys)?data.keys:[];
+    for (const row of rows) {
+      if (!row||typeof row!=="object") continue;
+      const value=typeof row.key==="string"?row.key:typeof row.keyValue==="string"?row.keyValue:"";
+      const name=String(row.label||row.keyName||row.platform||"imported");
+      const platform=typeof row.platform==="string"?row.platform.toLowerCase():inferImportedPlatform(name).platform;
+      if (!value.trim()) {skipped.push(name+": empty key");continue;}
+      keys.push({keyName:name,keyValue:value,detectedPlatform:platform,prefix:platform?.toUpperCase()||"",...(typeof row.baseUrl==="string"?{baseUrl:row.baseUrl}:{}),...(Array.isArray(row.models)?{models:row.models.filter((m:any)=>m&&typeof m.id==="string").slice(0,200)}:{})});
+    }
+    if (!keys.length && !skipped.length) skipped.push("No supported key entries found in JSON file");
+    return {keys,skipped};
+  }
+  if (ext==="csv") {
+    const lines=source.split(/\r?\n/).filter(x=>x.trim());
+    const parse=(line:string)=>{const out:string[]=[];let v="",q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===","&&!q){out.push(v);v="";}else v+=c;}out.push(v);return out;};
+    let start=0;if(lines[0]?.toLowerCase().startsWith("platform,"))start=1;
+    for(let i=start;i<lines.length;i++){const c=parse(lines[i]);const platform=(c[0]||"").trim().toLowerCase(),value=(c[1]||"").trim();if(!platform||!value){skipped.push("CSV row "+(i+1)+": missing platform or key");continue;}keys.push({keyName:(c[2]||platform).trim(),keyValue:value,detectedPlatform:platform,prefix:platform.toUpperCase(),...(c[3]?.trim()?{baseUrl:c[3].trim()}:{})});}
+    return {keys,skipped};
+  }
+  const pairs=parseEnvPairs(source);
+  for(const pair of pairs){const inferred=inferImportedPlatform(pair.name);if(!inferred.platform){skipped.push(pair.name+": provider not recognized");continue;}keys.push({keyName:pair.name,keyValue:pair.value,detectedPlatform:inferred.platform,prefix:inferred.prefix});}
+  if(!keys.length&&!skipped.length) skipped.push("No provider API keys found");
+  return {keys,skipped};
+}
+
 async function adminRoute(request: Request, env: Env, url: URL): Promise<Response> {
   if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
 
+
+
+  if (url.pathname === "/api/keys/preview" && request.method === "POST") {
+    try {
+      const form = await request.formData();
+      const files = form.getAll("files").filter((v): v is File => v instanceof File);
+      if (!files.length) return error("No files uploaded");
+      if (files.length > 10) return error("Too many files. Maximum is 10", 413);
+      const supported = new Set(["env","json","jsonc","md","txt","csv"]);
+      const keys: ImportedKey[] = [], skipped: string[] = [];
+      let totalBytes=0;
+      for (const file of files) {
+        const ext=file.name.toLowerCase().split(".").pop()||"";
+        totalBytes+=file.size;
+        if (!supported.has(ext)) return error("Unsupported file type: "+file.name);
+        if (file.size>5*1024*1024||totalBytes>5*1024*1024) return error("Import files exceed the 5MB total limit",413);
+        const parsed=parseImportText(await file.text(),file.name);
+        skipped.push(...parsed.skipped);
+        for(const item of parsed.keys) {
+          const platform=item.detectedPlatform;
+          if(platform && platform!=="custom" && !IMPORT_PLATFORMS.has(platform)) item.detectedPlatform=null;
+          let duplicate=false;
+          const hash=await sha256(item.keyValue.trim());
+          const rows=await env.DB.prepare("SELECT api_key_enc FROM providers").all<{api_key_enc:string}>();
+          for(const row of rows.results){try{if(await sha256(await decryptSecret(env,row.api_key_enc))===hash){duplicate=true;break;}}catch{}}
+          keys.push({...item,isDuplicate:duplicate});
+        }
+      }
+      return json({keys,total:keys.length,skipped,duplicates:keys.filter(k=>k.isDuplicate).length});
+    } catch(cause) { return error(cause instanceof Error?cause.message:"Could not preview import"); }
+  }
+  if (url.pathname === "/api/keys/import-selected" && request.method === "POST") {
+    let input:{keys?:unknown};
+    try{input=await request.json() as {keys?:unknown};}catch{return error("Request body must be valid JSON");}
+    if(!Array.isArray(input.keys)||input.keys.length>1000)return error("keys must be an array with at most 1000 entries");
+    let imported=0,modelsRegistered=0;
+    const errors:Array<{key:string;error:string}>=[];
+    const seen=new Set<string>();
+    for(const raw of input.keys){
+      if(!raw||typeof raw!=="object"){errors.push({key:"unknown",error:"Invalid key entry"});continue;}
+      const item=raw as {keyName?:unknown;keyValue?:unknown;platform?:unknown;baseUrl?:unknown;models?:unknown};
+      const label=typeof item.keyName==="string"?item.keyName.trim().slice(0,200):String(item.platform||"imported");
+      const value=typeof item.keyValue==="string"?item.keyValue.trim():"";
+      const platform=typeof item.platform==="string"?item.platform.toLowerCase():"";
+      if(!value){errors.push({key:label,error:"Key value is required"});continue;}
+      if(platform==="custom"){
+        if(typeof item.baseUrl!=="string"||!Array.isArray(item.models)||!item.models.length){errors.push({key:label,error:"Custom providers require a base URL and at least one model"});continue;}
+        try{
+          const base=normalizeBaseUrl(item.baseUrl);
+          const encrypted=await encryptSecret(env,value);
+          for(const model of item.models.slice(0,200)){
+            const id=typeof model==="string"?model:(model&&typeof model==="object"&&typeof (model as any).id==="string"?(model as any).id:"");
+            if(!id.trim())continue;
+            await env.DB.prepare("INSERT INTO providers (name,base_url,model,model_alias,api_key_enc,enabled,priority,platform_id,adapter_type,adapter_config_json) VALUES (?,?,?,?,?,1,100,'custom','openai_compatible','{}')")
+              .bind(label||"Imported custom endpoint",base,id.trim(),id.trim(),encrypted).run();
+            imported++;modelsRegistered++;
+          }
+        }catch(cause){errors.push({key:label,error:cause instanceof Error?cause.message:"Custom endpoint import failed"});}
+        continue;
+      }
+      if(!IMPORT_PLATFORMS.has(platform)){errors.push({key:label,error:"Unsupported provider: "+platform});continue;}
+      const hash=await sha256(value);
+      if(seen.has(hash)){errors.push({key:label,error:"Duplicate key in this import"});continue;}
+      const existing=await env.DB.prepare("SELECT api_key_enc FROM providers").all<{api_key_enc:string}>();
+      let duplicate=false;
+      for(const row of existing.results){try{if(await sha256(await decryptSecret(env,row.api_key_enc))===hash){duplicate=true;break;}}catch{}}
+      if(duplicate){errors.push({key:label,error:"Duplicate key — already exists"});continue;}
+      const templates=await env.DB.prepare("SELECT name,base_url,model,model_alias,priority,adapter_type,adapter_config_json FROM providers WHERE platform_id=? ORDER BY priority,id").bind(platform).all<{name:string;base_url:string;model:string;model_alias:string;priority:number;adapter_type:string;adapter_config_json:string}>();
+      if(!templates.results.length){errors.push({key:label,error:"No model entries are configured for this provider yet. Add/sync its models first, then import the key."});continue;}
+      const encrypted=await encryptSecret(env,value);
+      for(const p of templates.results){
+        await env.DB.prepare("INSERT INTO providers (name,base_url,model,model_alias,api_key_enc,enabled,priority,platform_id,adapter_type,adapter_config_json) VALUES (?,?,?,?,?,1,?,?,?,?)")
+          .bind(p.name,p.base_url,p.model,p.model_alias,encrypted,p.priority,platform,p.adapter_type,p.adapter_config_json).run();
+      }
+      seen.add(hash);imported++;
+    }
+    return json({imported,modelsRegistered,errors,total:input.keys.length});
+  }
 
   if (url.pathname === "/admin/overview" && request.method === "GET") {
     const providers = await env.DB.prepare("SELECT COUNT(*) AS count FROM providers").first<{ count: number }>();
