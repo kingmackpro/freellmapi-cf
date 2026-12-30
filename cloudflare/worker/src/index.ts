@@ -613,7 +613,21 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     return new Response(JSON.stringify({ success: true }), {
       headers: { ...JSON_HEADERS, "set-cookie": "flc_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0" },
     });
-  }  if (url.pathname === "/api/keys/export" && request.method === "GET") {
+  }  if (url.pathname === "/api/keys" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
+    const rows=await env.DB.prepare("SELECT id,platform_id,label,key_enc,enabled,status,created_at,last_checked_at,last_health_error FROM provider_keys ORDER BY platform_id,id").all<{id:number;platform_id:string;label:string;key_enc:string;enabled:number;status:string;created_at:string;last_checked_at:string|null;last_health_error:string|null}>();
+    const data=rows.results.map(row=>({id:row.id,platform:row.platform_id,label:row.label,maskedKey:"••••••••"+(row.key_enc?"stored":""),baseUrl:null,status:row.status,enabled:!!row.enabled,keyless:false,exportable:true,createdAt:row.created_at,lastCheckedAt:row.last_checked_at,lastHealthError:row.last_health_error,modelScope:null}));
+    return json({data});
+  }
+  if (url.pathname.startsWith("/api/keys/") && request.method === "DELETE") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
+    const id=Number(url.pathname.slice("/api/keys/".length));
+    if(!Number.isSafeInteger(id)||id<1)return error("Invalid provider key id");
+    const result=await env.DB.prepare("DELETE FROM provider_keys WHERE id=?").bind(id).run();
+    if(!result.meta.changes)return error("Provider key not found",404);
+    return json({success:true});
+  }
+  if (url.pathname === "/api/keys/export" && request.method === "GET") {
     if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
     const password=request.headers.get("x-reauth-password")||"";
     if(!password)return error("Re-enter your dashboard password to export provider keys",403,"reauth_required");
@@ -695,19 +709,23 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
       }
       if(!IMPORT_PLATFORMS.has(platform)){errors.push({key:label,error:"Unsupported provider: "+platform});continue;}
       const hash=await sha256(value);
-      if(seen.has(hash)){errors.push({key:label,error:"Duplicate key in this import"});continue;}
-      const existing=await env.DB.prepare("SELECT api_key_enc FROM providers").all<{api_key_enc:string}>();
-      let duplicate=false;
-      for(const row of existing.results){try{if(await sha256(await decryptSecret(env,row.api_key_enc))===hash){duplicate=true;break;}}catch{}}
-      if(duplicate){errors.push({key:label,error:"Duplicate key — already exists"});continue;}
-      const templates=await env.DB.prepare("SELECT name,base_url,model,model_alias,priority,adapter_type,adapter_config_json FROM providers WHERE platform_id=? ORDER BY priority,id").bind(platform).all<{name:string;base_url:string;model:string;model_alias:string;priority:number;adapter_type:string;adapter_config_json:string}>();
-      if(!templates.results.length){errors.push({key:label,error:"No model entries are configured for this provider yet. Add/sync its models first, then import the key."});continue;}
-      const encrypted=await encryptSecret(env,value);
-      for(const p of templates.results){
-        await env.DB.prepare("INSERT INTO providers (name,base_url,model,model_alias,api_key_enc,enabled,priority,platform_id,adapter_type,adapter_config_json) VALUES (?,?,?,?,?,1,?,?,?,?)")
-          .bind(p.name,p.base_url,p.model,p.model_alias,encrypted,p.priority,platform,p.adapter_type,p.adapter_config_json).run();
+      const identity=platform+":"+hash;
+      if(seen.has(identity)){errors.push({key:label,error:"Duplicate key in this import"});continue;}
+      const stored=await env.DB.prepare("SELECT id FROM provider_keys WHERE platform_id=? AND key_hash=? LIMIT 1").bind(platform,hash).first<{id:number}>();
+      let legacyDuplicate=false;
+      if(!stored){
+        const existing=await env.DB.prepare("SELECT api_key_enc FROM providers WHERE platform_id=?").bind(platform).all<{api_key_enc:string}>();
+        for(const row of existing.results){try{if(await sha256(await decryptSecret(env,row.api_key_enc))===hash){legacyDuplicate=true;break;}}catch{}}
       }
-      seen.add(hash);imported++;
+      if(stored||legacyDuplicate){errors.push({key:label,error:"Duplicate key — already exists"});continue;}
+      try{
+        const encrypted=await encryptSecret(env,value);
+        const result=await env.DB.prepare("INSERT INTO provider_keys (platform_id,label,key_enc,key_hash,enabled,status) VALUES (?,?,?,?,1,'unknown')").bind(platform,label||platform,encrypted,hash).run();
+        const saved=await env.DB.prepare("SELECT id,platform_id,label,key_hash,enabled FROM provider_keys WHERE id=?").bind(result.meta.last_row_id).first<{id:number;platform_id:string;label:string;key_hash:string;enabled:number}>();
+        if(!saved||saved.key_hash!==hash||saved.platform_id!==platform||saved.enabled!==1)throw new Error("Credential write could not be verified");
+        seen.add(identity);imported++;
+      }catch(cause){errors.push({key:label,error:cause instanceof Error?cause.message:"Could not securely save provider credential"});}
+
     }
     return json({imported,modelsRegistered,errors,total:input.keys.length});
   }
