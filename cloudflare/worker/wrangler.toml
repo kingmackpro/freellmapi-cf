@@ -7,7 +7,7 @@ workers_dev = true
 [[d1_databases]]
 binding = "DB"
 database_name = "freellmapi-cloud"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "a50d6832-308d-4686-975a-e998771a266c"
 migrations_dir = "migrations"
 
 [observability]
