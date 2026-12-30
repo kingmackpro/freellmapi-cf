@@ -96,7 +96,7 @@ async function encryptSecret(env: Env, secret: string): Promise<string> {
     await encryptionKey(env),
     new TextEncoder().encode(secret),
   );
-  const combined = new Uint8Array(iv.length + ciphertext.byteLength);
+  const combined = new Uint8Array(ivBytes.length + ciphertext.byteLength);
   combined.set(ivBytes);
   combined.set(new Uint8Array(ciphertext), ivBytes.length);
   return btoa(String.fromCharCode(...combined));
