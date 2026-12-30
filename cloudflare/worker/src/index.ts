@@ -8,6 +8,7 @@ import { buildChatBodyFromGemini, createGeminiResponse } from "./gemini-compat.j
 import { buildChatBodyFromAnthropic, createAnthropicResponse } from "./anthropic-compat.js";
 import { buildChatBodyFromOllama, createOllamaResponse } from "./ollama-compat.js";
 import { buildChatBodyFromResponses, createResponsesResponse } from "./responses-compat.js";
+import { fetchVerifiedCatalogPreview } from "./catalog-verification.js";
 
 export interface Env {
   DB: D1Database;
@@ -17,6 +18,8 @@ export interface Env {
   /** One-time code required for public first-run account creation. */
   SETUP_CODE?: string;
   CLIENT_RPM_LIMIT?: string;
+  CATALOG_BASE_URL?: string;
+  CATALOG_PUBLIC_KEY_SPKI?: string;
 }
 
 type ProviderRow = {
@@ -561,6 +564,19 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     if ((results[0]?.meta.changes ?? 0) === 0) return error("Invalid or expired reset code", 403, "authentication_error");
     const updatedAdmin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
     return issueSession(env, updatedAdmin?.email ?? null, 200, true);
+  }
+
+  if (url.pathname === "/admin/catalog/preview" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Dashboard authentication required", 401, "authentication_error");
+    try {
+      const preview = await fetchVerifiedCatalogPreview({
+        baseUrl: env.CATALOG_BASE_URL,
+        publicKeySpkiBase64: env.CATALOG_PUBLIC_KEY_SPKI,
+      });
+      return json({ verified: true, applied: false, preview });
+    } catch (cause) {
+      return error(cause instanceof Error ? cause.message : "Catalog preview failed", 502, "catalog_error");
+    }
   }
 
   if (url.pathname === "/admin/status" && request.method === "GET") {
