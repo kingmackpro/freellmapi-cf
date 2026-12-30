@@ -636,7 +636,19 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     return new Response(JSON.stringify({ success: true }), {
       headers: { ...JSON_HEADERS, "set-cookie": "flc_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0" },
     });
-  }  if (url.pathname === "/api/health" && request.method === "GET") {
+  }  if (url.pathname === "/api/keys/providers" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required",401,"authentication_error");
+    const keyRows=await env.DB.prepare("SELECT platform_id,COUNT(*) AS key_count,SUM(CASE WHEN enabled=1 THEN 1 ELSE 0 END) AS enabled_key_count,SUM(CASE WHEN status='healthy' THEN 1 ELSE 0 END) AS healthy_key_count FROM provider_keys GROUP BY platform_id").all<{platform_id:string;key_count:number;enabled_key_count:number;healthy_key_count:number}>();
+    const modelRows=await env.DB.prepare("SELECT platform_id,COUNT(*) AS model_count FROM providers WHERE enabled=1 GROUP BY platform_id").all<{platform_id:string;model_count:number}>();
+    const keys=new Map(keyRows.results.map(r=>[r.platform_id,r]));
+    const models=new Map(modelRows.results.map(r=>[r.platform_id,r.model_count]));
+    const providers=Object.entries(OPENAI_COMPATIBLE_PROVIDER_PLATFORMS).map(([platform,meta])=>{
+      const row=keys.get(platform);
+      return {platform,name:meta.name,kind:"chat",supportsChat:true,keyless:false,configured:(row?.key_count??0)>0,keyCount:row?.key_count??0,enabledKeyCount:row?.enabled_key_count??0,healthyKeyCount:row?.healthy_key_count??0,modelCount:models.get(platform)??0};
+    }).sort((a,b)=>a.name.localeCompare(b.name));
+    return json({providers,summary:{total:providers.length,configured:providers.filter(p=>p.configured).length,unconfigured:providers.filter(p=>!p.configured).length}});
+  }
+  if (url.pathname === "/api/health" && request.method === "GET") {
     if (!(await requireAdmin(request, env))) return error("Admin authentication required",401,"authentication_error");
     const rows=await env.DB.prepare("SELECT platform_id,COUNT(*) AS total_keys,SUM(CASE WHEN enabled=1 THEN 1 ELSE 0 END) AS enabled_keys,SUM(CASE WHEN status='healthy' THEN 1 ELSE 0 END) AS healthy_keys,SUM(CASE WHEN status='invalid' THEN 1 ELSE 0 END) AS invalid_keys,SUM(CASE WHEN status='rate_limited' THEN 1 ELSE 0 END) AS rate_limited_keys,SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS error_keys,SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END) AS unknown_keys FROM provider_keys GROUP BY platform_id").all<{platform_id:string;total_keys:number;enabled_keys:number;healthy_keys:number;invalid_keys:number;rate_limited_keys:number;error_keys:number;unknown_keys:number}>();
     const keys=await env.DB.prepare("SELECT id,platform_id,label,status,enabled,created_at,last_checked_at,last_healthy_at,last_health_error,last_latency_ms FROM provider_keys ORDER BY platform_id,created_at DESC").all();
@@ -669,11 +681,11 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
   }
   if (url.pathname === "/api/keys" && request.method === "GET") {
     if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
-    const rows=await env.DB.prepare("SELECT id,platform_id,label,key_enc,enabled,status,created_at,last_checked_at,last_health_error FROM provider_keys ORDER BY platform_id,id").all<{id:number;platform_id:string;label:string;key_enc:string;enabled:number;status:string;created_at:string;last_checked_at:string|null;last_health_error:string|null}>();
+    const rows=await env.DB.prepare("SELECT id,platform_id,label,key_enc,enabled,status,created_at,last_checked_at,last_healthy_at,last_health_error,last_latency_ms FROM provider_keys ORDER BY platform_id,id").all<{id:number;platform_id:string;label:string;key_enc:string;enabled:number;status:string;created_at:string;last_checked_at:string|null;last_healthy_at:string|null;last_health_error:string|null;last_latency_ms:number|null}>();
     const data=await Promise.all(rows.results.map(async row=>{
       let maskedKey="****";
       try{const value=await decryptSecret(env,row.key_enc);maskedKey=value.length<=8?"****":value.slice(0,3)+"…"+value.slice(-4);}catch{maskedKey="[decrypt failed]";}
-      return {id:row.id,platform:row.platform_id,label:row.label,maskedKey,baseUrl:null,apiUrl:null,status:row.status,enabled:!!row.enabled,keyless:false,keyOptional:false,exportable:true,createdAt:row.created_at,lastCheckedAt:row.last_checked_at,lastHealthyAt:null,lastHealthError:row.last_health_error,modelScope:null,models:[]};
+      return {id:row.id,platform:row.platform_id,label:row.label,maskedKey,baseUrl:null,apiUrl:null,status:row.status,enabled:!!row.enabled,keyless:false,keyOptional:false,exportable:true,createdAt:row.created_at,lastCheckedAt:row.last_checked_at,lastHealthyAt:row.last_healthy_at,lastHealthError:row.last_health_error,lastLatencyMs:row.last_latency_ms,modelScope:null,models:[]};
     }));
     return json(data);
   }
