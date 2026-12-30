@@ -302,6 +302,42 @@ async function clearDashboardLoginAttempts(env: Env, email: string): Promise<voi
   await env.DB.prepare("DELETE FROM dashboard_login_attempts WHERE email_hash = ?").bind(emailHash).run();
 }
 
+
+async function unifiedApiKey(env: Env): Promise<string> {
+  const existing = await env.DB.prepare(
+    "SELECT key_enc FROM client_keys WHERE is_unified = 1 AND enabled = 1 LIMIT 1",
+  ).first<{ key_enc: string | null }>();
+  if (existing?.key_enc) return decryptSecret(env, existing.key_enc);
+
+  const key = `freellmapi-${[...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const hash = await sha256(key);
+  const encrypted = await encryptSecret(env, key);
+  try {
+    await env.DB.prepare(
+      "INSERT INTO client_keys (key_hash, key_enc, label, enabled, is_unified) VALUES (?, ?, 'Unified API key', 1, 1)",
+    ).bind(hash, encrypted).run();
+    return key;
+  } catch {
+    // Another simultaneous first request may have created the unique unified row.
+    const raced = await env.DB.prepare(
+      "SELECT key_enc FROM client_keys WHERE is_unified = 1 AND enabled = 1 LIMIT 1",
+    ).first<{ key_enc: string | null }>();
+    if (raced?.key_enc) return decryptSecret(env, raced.key_enc);
+    throw new Error("Could not initialize the unified API key");
+  }
+}
+
+async function regenerateUnifiedApiKey(env: Env): Promise<string> {
+  const key = `freellmapi-${[...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const hash = await sha256(key);
+  const encrypted = await encryptSecret(env, key);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM client_keys WHERE is_unified = 1"),
+    env.DB.prepare("INSERT INTO client_keys (key_hash, key_enc, label, enabled, is_unified) VALUES (?, ?, 'Unified API key', 1, 1)").bind(hash, encrypted),
+  ]);
+  return key;
+}
+
 async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Response | null> {
   if (url.pathname === "/api/auth/status" && request.method === "GET") {
     const admin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
@@ -313,6 +349,17 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
       desktop: false,
       ...(authenticated ? { authSource: "password", hasLocalPassword: true, reauthenticatedUntilMs: null } : {}),
     });
+  }
+
+  if (url.pathname === "/api/settings/api-key" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Dashboard authentication required", 401, "authentication_error");
+    try { return json({ apiKey: await unifiedApiKey(env) }); }
+    catch (cause) { return error(cause instanceof Error ? cause.message : "Could not load unified API key", 500, "server_error"); }
+  }
+  if (url.pathname === "/api/settings/api-key/regenerate" && request.method === "POST") {
+    if (!(await requireAdmin(request, env))) return error("Dashboard authentication required", 401, "authentication_error");
+    try { return json({ apiKey: await regenerateUnifiedApiKey(env) }); }
+    catch (cause) { return error(cause instanceof Error ? cause.message : "Could not regenerate unified API key", 500, "server_error"); }
   }
   if (url.pathname === "/api/auth/setup" && request.method === "POST") {
     const existing = await env.DB.prepare("SELECT id FROM dashboard_admins WHERE id = 1").first();
@@ -1069,7 +1116,7 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
 
   if (url.pathname === "/admin/overview" && request.method === "GET") {
     const providers = await env.DB.prepare("SELECT COUNT(*) AS count FROM providers").first<{ count: number }>();
-    const keys = await env.DB.prepare("SELECT COUNT(*) AS count FROM client_keys WHERE enabled = 1").first<{ count: number }>();
+    const keys = await env.DB.prepare("SELECT COUNT(*) AS count FROM client_keys WHERE enabled = 1 AND is_unified = 0").first<{ count: number }>();
     return json({ providers: providers?.count ?? 0, apiKeys: keys?.count ?? 0 });
   }
 
@@ -1231,7 +1278,7 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
 
   if (url.pathname === "/admin/api-keys" && request.method === "GET") {
     const { results } = await env.DB.prepare(
-      "SELECT id, label, enabled, created_at FROM client_keys ORDER BY id DESC",
+      "SELECT id, label, enabled, created_at FROM client_keys WHERE is_unified = 0 ORDER BY id DESC",
     ).all();
     return json({ data: results });
   }
