@@ -52,3 +52,82 @@ export async function verifyCatalogSignature(
     return false;
   }
 }
+
+export interface VerifiedCatalogPreview {
+  version: string;
+  tier: "live" | "monthly";
+  generatedAt: string | null;
+  counts: {
+    models: number;
+    embeddings: number;
+    transcriptionModels: number;
+    videoModels: number;
+    searchEngines: number;
+    decisionModels: number;
+    specialistTextModels: number;
+    quirks: number;
+  };
+  etag: string | null;
+  byteLength: number;
+}
+
+/**
+ * Fetch and authenticate a catalog without applying it. This is intentionally
+ * a read-only first stage: persistence is a separate migration/application
+ * step and must never run before signature and complete-shape validation.
+ */
+export async function fetchVerifiedCatalogPreview(options: {
+  baseUrl?: string;
+  publicKeySpkiBase64?: string;
+  fetcher?: typeof fetch;
+} = {}): Promise<VerifiedCatalogPreview> {
+  const baseUrl = (options.baseUrl ?? "https://api.freellmapi.co").replace(/\\/$/, "");
+  const fetcher = options.fetcher ?? fetch;
+  const response = await fetcher(baseUrl + "/v1/latest", {
+    headers: { accept: "application/json" },
+    redirect: "error",
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (response.status === 304) {
+    throw new Error("Catalog is unchanged (HTTP 304); no new document to preview");
+  }
+  if (!response.ok) throw new Error("Catalog fetch failed with HTTP " + response.status);
+  const declaredLength = Number(response.headers.get("content-length") ?? "0");
+  if (declaredLength > 5 * 1024 * 1024) throw new Error("Catalog document exceeds 5 MiB limit");
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength > 5 * 1024 * 1024) throw new Error("Catalog document exceeds 5 MiB limit");
+  const signature = response.headers.get("x-catalog-signature");
+  if (!await verifyCatalogSignature(bytes, signature, options.publicKeySpkiBase64)) {
+    throw new Error("Catalog signature is missing, malformed, or invalid");
+  }
+  let value: unknown;
+  try { value = JSON.parse(new TextDecoder().decode(bytes)); }
+  catch { throw new Error("Signed catalog document contains invalid JSON"); }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Signed catalog document must be a JSON object");
+  }
+  const catalog = value as Record<string, unknown>;
+  if (typeof catalog.version !== "string" || !catalog.version ||
+      (catalog.tier !== "live" && catalog.tier !== "monthly") ||
+      !Array.isArray(catalog.models) || !Array.isArray(catalog.quirks)) {
+    throw new Error("Signed catalog document has an invalid required structure");
+  }
+  const count = (key: string) => Array.isArray(catalog[key]) ? (catalog[key] as unknown[]).length : 0;
+  return {
+    version: catalog.version,
+    tier: catalog.tier,
+    generatedAt: typeof catalog.generatedAt === "string" ? catalog.generatedAt : null,
+    counts: {
+      models: count("models"),
+      embeddings: count("embeddings"),
+      transcriptionModels: count("transcriptionModels"),
+      videoModels: count("videoModels"),
+      searchEngines: count("searchEngines"),
+      decisionModels: count("decisionModels"),
+      specialistTextModels: count("specialistTextModels"),
+      quirks: count("quirks"),
+    },
+    etag: response.headers.get("etag"),
+    byteLength: bytes.byteLength,
+  };
+}
