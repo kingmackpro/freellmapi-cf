@@ -81,7 +81,7 @@ export async function fetchVerifiedCatalogPreview(options: {
   publicKeySpkiBase64?: string;
   fetcher?: typeof fetch;
 } = {}): Promise<VerifiedCatalogPreview> {
-  const baseUrl = (options.baseUrl ?? "https://api.freellmapi.co").replace(/\\/$/, "");
+  const baseUrl = (options.baseUrl ?? "https://api.freellmapi.co").replace(/\/$/, "");
   const fetcher = options.fetcher ?? fetch;
   const response = await fetcher(baseUrl + "/v1/latest", {
     headers: { accept: "application/json" },
