@@ -7,6 +7,8 @@ export const OPENAI_COMPATIBLE_PROVIDER_PLATFORMS = {
   anyapi: { name: "AnyAPI", baseUrl: "https://api.anyapi.ai/v1" },
   powertokens: { name: "PowerTokens", baseUrl: "https://api.powertokens.ai/v1" },
   mistral: { name: "Mistral", baseUrl: "https://api.mistral.ai/v1" },
+  kilo: { name: "Kilo Gateway", baseUrl: "https://api.kilo.ai/api/gateway/v1" },
+  ovh: { name: "OVH AI Endpoints", baseUrl: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1" },
 } as const;
 export type OpenAICompatibleProviderPlatform = keyof typeof OPENAI_COMPATIBLE_PROVIDER_PLATFORMS;
 export type SupportedProviderPlatform = "custom" | OpenAICompatibleProviderPlatform;
