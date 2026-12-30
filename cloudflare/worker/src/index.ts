@@ -612,10 +612,10 @@ async function listModels(env: Env): Promise<Response> {
     SELECT p.model_alias AS id, 'model' AS object, COALESCE(CAST(strftime('%s', p.created_at) AS INTEGER), 0) AS created, p.name AS owned_by
     FROM providers p
     WHERE p.enabled = 1
-      AND p.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh') AND p.adapter_type = 'openai_compatible'
+      AND p.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun') AND p.adapter_type = 'openai_compatible'
       AND p.id = (
         SELECT p2.id FROM providers p2
-        WHERE p2.enabled = 1 AND p2.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh')
+        WHERE p2.enabled = 1 AND p2.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun')
           AND p2.adapter_type = 'openai_compatible' AND p2.model_alias = p.model_alias
         ORDER BY p2.priority ASC, p2.id ASC LIMIT 1
       )
@@ -628,7 +628,7 @@ async function getModel(env: Env, modelId: string): Promise<Response> {
   const model = await env.DB.prepare(`
     SELECT p.model_alias AS id, 'model' AS object, COALESCE(CAST(strftime('%s', p.created_at) AS INTEGER), 0) AS created, p.name AS owned_by
     FROM providers p
-    WHERE p.enabled = 1 AND p.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh') AND p.adapter_type = 'openai_compatible' AND p.model_alias = ?
+    WHERE p.enabled = 1 AND p.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun') AND p.adapter_type = 'openai_compatible' AND p.model_alias = ?
     ORDER BY p.priority ASC, p.id ASC LIMIT 1
   `).bind(modelId).first<{ id: string; object: string; created: number; owned_by: string }>();
   return model ? json(model) : error(`Model '${modelId}' not found`, 404, "model_not_found");
@@ -865,7 +865,7 @@ async function createEmbeddings(request: Request, env: Env): Promise<Response> {
   }
 
   const { results } = await env.DB.prepare(
-    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
   ).bind(body.model).all<ProviderRow & { model_alias: string }>();
   if (!results.length) return error(`Model '${body.model}' is not configured`, 404, "model_not_found");
 
@@ -932,7 +932,7 @@ async function createModeration(request: Request, env: Env): Promise<Response> {
     return error("Moderation input arrays must contain strings");
   }
   const { results } = await env.DB.prepare(
-    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
   ).bind(body.model).all<ProviderRow & { model_alias: string }>();
   if (!results.length) return error(`Model '${body.model}' is not configured`, 404, "model_not_found");
   const failures: string[] = [];
@@ -999,7 +999,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
   }
 
   const { results } = await env.DB.prepare(
-    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
   ).bind(body.model).all<ProviderRow & { model_alias: string }>();
 
   if (!results.length) {
