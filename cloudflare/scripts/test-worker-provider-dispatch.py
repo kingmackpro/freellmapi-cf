@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "worker" / "migrations"
 WORKER_ENTRY = ROOT / "worker" / "src" / "index.ts"
 DASHBOARD = ROOT / "worker" / "src" / "dashboard.ts"
-SUPPORTED = ("custom", "groq", "cerebras", "bai", "anyapi", "powertokens", "mistral", "kilo", "ovh")
+SUPPORTED = ("custom", "groq", "cerebras", "bai", "anyapi", "powertokens", "mistral", "kilo", "ovh", "huggingface", "ollama", "llm7", "opencode", "agnes", "reka", "siliconflow", "bazaarlink", "ainative", "aion", "requesty", "nara", "sealion", "orcarouter", "unorouter", "qianfan", "volcengine", "longcat", "xfyun")
 
 
 def load_chat_provider_query() -> str:
@@ -41,6 +41,25 @@ class WorkerProviderDispatchTests(unittest.TestCase):
             ("mistral", "openai_compatible", 1, 70),
             ("kilo", "openai_compatible", 1, 75),
             ("ovh", "openai_compatible", 1, 76),
+            ("huggingface", "openai_compatible", 1, 77),
+            ("ollama", "openai_compatible", 1, 78),
+            ("llm7", "openai_compatible", 1, 79),
+            ("opencode", "openai_compatible", 1, 80),
+            ("agnes", "openai_compatible", 1, 81),
+            ("reka", "openai_compatible", 1, 82),
+            ("siliconflow", "openai_compatible", 1, 83),
+            ("bazaarlink", "openai_compatible", 1, 84),
+            ("ainative", "openai_compatible", 1, 85),
+            ("aion", "openai_compatible", 1, 86),
+            ("requesty", "openai_compatible", 1, 87),
+            ("nara", "openai_compatible", 1, 88),
+            ("sealion", "openai_compatible", 1, 89),
+            ("orcarouter", "openai_compatible", 1, 90),
+            ("unorouter", "openai_compatible", 1, 91),
+            ("qianfan", "openai_compatible", 1, 92),
+            ("volcengine", "openai_compatible", 1, 93),
+            ("longcat", "openai_compatible", 1, 94),
+            ("xfyun", "openai_compatible", 1, 95),
             ("google", "native_google", 1, 80),
             ("google", "openai_compatible", 1, 90),
             ("unknown", "openai_compatible", 1, 100),
@@ -59,12 +78,12 @@ class WorkerProviderDispatchTests(unittest.TestCase):
 
     def test_chat_query_selects_only_implemented_platforms(self):
         rows = self.db.execute(load_chat_provider_query(), ("shared-alias",)).fetchall()
-        self.assertEqual([row[0] for row in rows], list(range(1, 10)))
+        self.assertEqual([row[0] for row in rows], list(range(1, 28)))
         self.assertEqual(tuple(SUPPORTED), tuple(row[8] for row in rows))
 
     def test_model_catalog_embeddings_and_moderation_share_allowlist(self):
         source = WORKER_ENTRY.read_text(encoding="utf-8")
-        expected = "platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh')"
+        expected = "platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun')"
         self.assertGreaterEqual(source.count(expected), 5)
 
     def test_provider_creation_checks_registered_platform_endpoint_and_admin_route(self):
