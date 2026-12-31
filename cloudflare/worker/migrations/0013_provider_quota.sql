@@ -31,3 +31,5 @@ CREATE TABLE IF NOT EXISTS provider_quota_history (
   observed_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_provider_quota_history_latest ON provider_quota_history(provider_id,quota_pool_key,metric,observed_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_provider_quota_state_identity ON provider_quota_state(provider_id,quota_pool_key,metric);
