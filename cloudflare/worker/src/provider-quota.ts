@@ -29,14 +29,14 @@ function parseReset(raw:string|null, now=Date.now()):string|null {
   if(!raw?.trim())return null;
   const value=raw.trim();
   let milliseconds:number;
-  if(/^\\d+(?:\\.\\d+)?$/.test(value)){
+  if(/^\d+(?:\.\d+)?$/.test(value)){
     const parsed=Number(value);
     milliseconds=parsed>1_000_000_000_000?parsed:parsed>1_000_000_000?parsed*1000:now+parsed*1000;
-  }else if(/^(?:\\d+(?:\\.\\d+)?(?:ms|[dhms]))+$/.test(value)){
+  }else if(/^(?:\d+(?:\.\d+)?(?:ms|[dhms]))+$/.test(value)){
     const units:Record<string,number>={d:86_400_000,h:3_600_000,m:60_000,s:1000,ms:1};
     milliseconds=now;
-    for(const part of value.matchAll(/(\\d+(?:\\.\\d+)?)(ms|[dhms])/g))milliseconds+=Number(part[1])*units[part[2]];
-  }else if(/^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:\\d{2})$/.test(value)){
+    for(const part of value.matchAll(/(\d+(?:\.\d+)?)(ms|[dhms])/g))milliseconds+=Number(part[1])*units[part[2]];
+  }else if(/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)){
     milliseconds=Date.parse(value);
   }else return null;
   const date=new Date(milliseconds);
