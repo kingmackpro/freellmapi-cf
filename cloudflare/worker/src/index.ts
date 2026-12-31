@@ -10,6 +10,7 @@ import { buildChatBodyFromOllama, createOllamaResponse } from "./ollama-compat.j
 import { buildChatBodyFromResponses, createResponsesResponse } from "./responses-compat.js";
 import { fetchVerifiedCatalogPreview } from "./catalog-verification.js";
 import { recordProviderQuota } from "./provider-quota.js";
+import { recordRequest, handleAnalytics } from "./analytics.js";
 
 export interface Env {
   DB: D1Database;
@@ -1213,6 +1214,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
   if (typeof body.model !== "string" || !body.model.trim()) {
     return error("The model field is required");
   }
+  const startedAt = Date.now();
 
   const { results } = await env.DB.prepare(
     "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun', 'routeway', 'navy', 'xkiro', 'cheapllm', 'tokenreply', 'radeon', 'nvidia', 'openrouter') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
@@ -1250,11 +1252,13 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
       if (upstream.ok) {
         await clearProviderCooldown(env, provider.id);
         try { await recordProviderQuota(env, provider, upstream); } catch (cause) { console.warn("[quota] observation write failed", cause instanceof Error ? cause.message : "unknown"); }
+        await recordRequest(env, request, provider, body, upstream, Date.now() - startedAt);
         return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
       }
       try { await recordProviderQuota(env, provider, upstream); } catch (cause) { console.warn("[quota] observation write failed", cause instanceof Error ? cause.message : "unknown"); }
 
       if (!shouldFallbackToNextProvider(upstream.status)) {
+        await recordRequest(env, request, provider, body, upstream, Date.now() - startedAt);
         // Preserve the complete upstream error envelope and useful headers for
         // client errors; do not truncate a structured provider diagnostic.
         return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
@@ -1275,6 +1279,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
       headers: { ...JSON_HEADERS, ...CORS_HEADERS, "retry-after": String(Math.max(1, Math.ceil((earliestCooldown - Date.now()) / 1000))), "cache-control": "no-store" },
     });
   }
+  await recordRequest(env, request, results[0], body, null, Date.now() - startedAt, failures.join("; ") || "All providers unavailable", 502);
   return json({
     error: {
       message: "All configured providers failed",
@@ -1678,6 +1683,10 @@ export default {
     if (bootstrap) return bootstrap;
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ status: "ok", service: "freellmapi-cloudflare" });
+    }
+    if (url.pathname.startsWith("/api/analytics")) {
+      if (!(await requireAdmin(request, env))) return error("Authentication required", 401, "authentication_error");
+      return handleAnalytics(request, env, url);
     }
     if (url.pathname === "/v1/models" && request.method === "GET") {
       if (!(await requireClient(request, env))) return error("Invalid or missing API key", 401, "authentication_error");
