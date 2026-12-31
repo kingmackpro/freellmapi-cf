@@ -15,11 +15,11 @@ npm run build -w client
 
 Wrangler serves `../../client/dist` through Workers Static Assets. SPA deep links fall back to the React entry point. The Worker handles `/health`, `/admin/*`, `/api/*`, `/v1/*`, `/v1beta/*`, and `/mcp/*` before asset fallback.
 
-**Parity warning:** the original React dashboard is now the asset target, but its existing `/api/*` endpoints have not yet been fully implemented by this Worker. The old minimal dashboard HTML is no longer the root UI. Do not treat the original dashboard as fully functional on Cloudflare until the admin API parity checklist is complete.
+**Parity warning:** the original React dashboard is now the asset target, but its existing `/api/*` endpoints have not yet been fully implemented by this Worker. The original React client remains at `/`, while the focused Worker MVP admin console is served separately at `/admin`. The original React dashboard API parity work is still incomplete; use `/admin` for the supported Worker administration workflow.
 
 The client currently derives its API base from Vite `BASE_URL` (normally `/`) and sends its dashboard token as a Bearer token from browser `localStorage`. The current Worker MVP instead exposes `/admin/*` routes and an HttpOnly `flc_session` cookie. These are not yet compatible auth contracts. Unported `/api/*`, `/v1beta/*`, and `/mcp/*` paths now return an explicit JSON `501 not_implemented` response rather than falling through to the SPA HTML; this is diagnostic behavior, not API support.
 
-Open the Worker root URL after the client build and deployment. On first visit, create a dashboard password (12+ characters). The first successful setup permanently claims the dashboard. **Protect a public Worker with Cloudflare Access before first setup if possible**: otherwise, the first person to reach the uninitialized setup page can claim it.
+Open `/admin` on the Worker URL to use the Worker MVP administration console. Before first-run setup, configure the `SETUP_CODE` Worker secret. Enter that code, an admin email and a strong password (12+ characters) on the setup screen. The first successful setup permanently claims the dashboard. **Protect a public Worker with Cloudflare Access before first setup if possible**: otherwise, the first person to reach the uninitialized setup page can claim it.
 
 The dashboard includes:
 - Provider listing, enable/disable, deletion and manual provider creation
@@ -30,7 +30,8 @@ The dashboard includes:
 
 ## Supported endpoints
 
-- `GET /` — dashboard
+- `GET /` — original React/Vite client assets (parity incomplete)
+- `GET /admin` — focused Worker MVP administration console
 - `GET /health`
 - `GET /v1/models`
 - `POST /v1/chat/completions` (passes JSON and SSE streaming through)
@@ -39,7 +40,7 @@ The dashboard includes:
 - `POST /admin/api-keys`
 - `POST /admin/import-config`
 
-Each configured provider must expose an OpenAI-compatible `/chat/completions` endpoint.
+Each currently supported configured provider must expose an OpenAI-compatible `/chat/completions` endpoint. Provider records persist platform identity, Worker adapter type, and bounded JSON adapter configuration separately. Existing MVP rows are backfilled as custom + openai_compatible. The first native platform batch—Groq, Cerebras, B.AI, AnyAPI, PowerTokens and Mistral—uses the generic OpenAI-compatible transport with canonical endpoint validation; this does not imply support for native Google, Anthropic, Cohere or other provider-specific protocols.
 
 ## Express bridge compatibility probe
 
@@ -52,11 +53,11 @@ npm install
 npx wrangler dev --config wrangler.express-spike.toml
 ```
 
-Then request `GET /__bridge/health`. Once the implementation is ready, add a CI job to bundle this probe with Wrangler's `--dry-run` and start it under `wrangler dev --local` to request `/__bridge/health`. CI is intentionally deferred while implementation is in progress.
+Then request `GET /__bridge/health`. The GitHub Actions workflow currently validates SQL smoke suites, Worker typechecking, and protocol regression tests. Wrangler bundle and local runtime checks remain separate outstanding validation gates.
 
 ## CI checks
 
-GitHub Actions validation is intentionally postponed until the Cloudflare implementation is developed. The planned checks are the original React dashboard build, Worker typecheck, Wrangler bundle validation, and local runtime smoke tests. Do not treat these checks as currently configured or passing.
+The Cloudflare Worker validation GitHub Actions workflow runs dependency-free storage/auth SQL smoke tests, the ordered Worker D1 migration tests, Worker TypeScript checking, and Cloudflare protocol regression tests. These SQLite checks do not replace Wrangler/D1 runtime verification. Check the actual workflow result rather than inferring success from the workflow file.
 
 ## Deploy
 
@@ -68,12 +69,13 @@ Run the client build from the repository root first, then run these commands fro
 4. Copy the returned database ID into `wrangler.toml` (replace `REPLACE_WITH_D1_DATABASE_ID`).
 5. Apply migrations locally: `npm run db:migrate:local`
 6. Apply migrations remotely: `npm run db:migrate:remote`
-6. (Recommended for production) Generate a 32-byte encryption key and base64-encode it:
+7. (Recommended for production) Generate a 32-byte encryption key and base64-encode it:
    `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
-7. (Recommended) Set the key as a Worker secret: `npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY`. If omitted, first-run setup generates a key and stores it in D1. This is convenient for initial testing, but a separately managed Worker secret provides better separation from the encrypted provider records.
-8. Start locally: `npm run dev`
-9. Deploy: `npm run deploy`
-10. Visit the Worker URL and create your dashboard password immediately. For a public production endpoint, protect the Worker with Cloudflare Access before the initial setup.
+8. Set a one-time setup code as a Worker secret: `npx wrangler secret put SETUP_CODE`. Remote first-run setup stays disabled until this secret exists.
+9. (Recommended) Set the key as a Worker secret: `npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY`. If omitted, first-run setup generates a key and stores it in D1. This is convenient for initial testing, but a separately managed Worker secret provides better separation from the encrypted provider records.
+10. Start locally: `npm run dev`
+11. Deploy: `npm run deploy`
+12. Visit `/admin` on the Worker URL and complete first-run setup with the setup code. For a public production endpoint, protect the Worker with Cloudflare Access before the initial setup.
 
 No pre-existing admin token is required. The dashboard admin password is created during first-run setup. An optional `ADMIN_TOKEN` Worker secret remains supported for direct admin API access.
 
@@ -81,11 +83,17 @@ No pre-existing admin token is required. The dashboard admin password is created
 
 The dashboard accepts a `.env` file and parses it locally in the browser. It does not upload the raw file. It currently looks for `FREEAPI_CONFIG_JSON` and imports the `customProviders` entries that the generic Worker can serve.
 
-**Important migration limitation:** in a standard FreeLLMAPI install, provider credentials are generally stored in `server/data/freeapi.db`, encrypted using `ENCRYPTION_KEY`. They are not normally stored in `.env`. The `.env` file usually contains runtime settings. Native provider entries from the `keys` array are not imported by this generic Worker yet because the original provider-specific adapters have not been ported. To migrate all your existing provider keys and settings, a secure SQLite database/config migration is still needed.
+**Important migration limitation:** in a standard FreeLLMAPI install, provider credentials are generally stored in `server/data/freeapi.db`, encrypted using `ENCRYPTION_KEY`. They are not normally stored in `.env`. The `.env` file usually contains runtime settings. Native provider entries from the `keys` array are not imported by this Worker yet. The six listed OpenAI-compatible platforms can be added manually in `/admin`; remaining native provider families require dedicated adapters and migration logic. To migrate all your existing provider keys and settings, a secure SQLite database/config migration is still needed.
+
+## Provider identity and adapter metadata
+
+The Worker stores three distinct values: platform_id (original upstream platform identity), adapter_type (the Worker implementation), and adapter_config_json (bounded non-secret adapter options). The supported platform IDs are `custom`, `groq`, `cerebras`, `bai`, `anyapi`, `powertokens` and `mistral`; all currently use `openai_compatible`. API credentials remain encrypted separately.
+
+See [PROVIDER_ADAPTER_REGISTRY_DESIGN.md](../PROVIDER_ADAPTER_REGISTRY_DESIGN.md). Only the six listed native platforms are enabled because their chat path uses the generic OpenAI-compatible request contract. Other native adapters remain blocked until their implementation and protocol tests are complete.
 
 ## Configure a provider manually
 
-In the dashboard, choose Providers → Add provider. Supply a provider name, HTTPS base URL, upstream model ID, public alias, and upstream API key.
+Open `/admin`, then choose Providers → Add provider. Select one of the six built-in platforms to auto-fill and lock its canonical HTTPS endpoint, or select Custom to enter your own HTTPS endpoint. Supply the upstream model ID, public alias, and upstream API key.
 
 ## Use the API
 
@@ -104,8 +112,8 @@ curl https://YOUR-WORKER.workers.dev/v1/chat/completions \
 
 ## Current MVP limitations
 
-- Provider adapters are generic OpenAI-compatible HTTP endpoints. The original FreeLLMAPI provider-specific adapters are not yet ported.
-- Only chat completions and model listing are implemented; Responses, Anthropic, Gemini, Ollama, media, embeddings, quota polling, usage analytics, per-client rate limits and the full dashboard remain future work.
+- The only enabled Worker adapter type is `openai_compatible`. It supports custom endpoints plus the registered Groq, Cerebras, B.AI, AnyAPI, PowerTokens and Mistral platform IDs. Native Google, Anthropic, Cohere, search, decision, reranking, media and other provider-specific adapters are not yet ported.
+- Implemented inbound routes include OpenAI Chat Completions, Responses, legacy Completions, Embeddings and Moderation, plus Gemini generateContent, Anthropic Messages and Ollama chat/generate. Provider-specific quota polling, media generation/transcription, search/decision/reranking, MCP Streamable HTTP, usage analytics and full original-dashboard API parity remain incomplete.
 - Fallback tries configured providers in priority order after network errors, HTTP 429, and upstream 5xx responses. Non-retryable upstream 4xx responses are returned directly.
 - The first-run setup endpoint is first-claim-wins. Use Cloudflare Access to restrict access before initializing a publicly reachable Worker.
 - If the encryption key is generated into D1, keep the D1 database protected and export a secure backup. Prefer a Worker secret for production and retain a backup of that secret.
@@ -411,3 +419,19 @@ The Worker normalizes common versionless OpenAI paths (`/chat/completions`,
 `/messages`) to their `/v1` equivalents, and removes one duplicated
 `/v1/v1/` or `/v1beta/v1beta/` prefix. The dashboard's `/models` browser
 route is deliberately not rewritten, so the React SPA route remains intact.
+
+## Local SQL smoke checks
+
+From the repository root, run:
+
+```sh
+python3 cloudflare/worker/prototypes/storage/sqlite-smoke-test.py
+python3 cloudflare/scripts/test-worker-d1-migrations.py
+```
+
+The first command checks the storage/auth SQL semantics fixtures. The second
+applies the real Worker D1 migrations in order to an in-memory SQLite database
+and exercises the migrated client RPM UPSERT. These checks are dependency-free
+and run in GitHub Actions before npm installation. They catch migration and SQL
+regressions early, but they do **not** replace Wrangler/D1 runtime tests,
+Worker typechecking or the protocol regression suite.

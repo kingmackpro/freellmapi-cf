@@ -1,6 +1,6 @@
 # Cloudflare port — master task tracker
 
-**Working branch:** `main`  
+**Working branch:** `cloudflare/worker-validation`  
 **Status legend:** `[x]` complete · `[ ]` not started · `[~]` in progress · `[!]` failed/blocked · `[?]` needs a decision  
 **Rule:** A parent objective is complete only when every required child task is complete or explicitly accepted as out of scope. Never mark a task complete based on a plan alone.
 
@@ -20,8 +20,8 @@
 
 ### Small checklist 1.2 — Automated and feature-level inventory
 - [x] Add the first-pass scanner at `cloudflare/scripts/audit-runtime.mjs`.
-- [!] Execute the scanner in this working environment — blocked because the repository could not be cloned (network DNS unavailable); the script is committed but its findings have not been generated.
-- [ ] Run the scanner in a network-enabled checkout and review false positives/false negatives.
+- [x] Execute the scanner against the uploaded `cloudflare/worker-validation` snapshot: 961 files scanned, 2,281 raw matches (179 Node built-in imports, 52 filesystem imports, 1,588 `process` references, 155 filesystem-global references, 148 timer references, 100 SQLite-driver references, 25 native-image references, 9 network-agent references, 2 Node-stream references, 7 child-process references and 16 async-local-storage references).
+- [~] Review scanner false positives/false negatives and distinguish test-only, Node-server-only and actual Worker dependency paths; the first scan is a broad inventory, not a Worker compatibility verdict. The first split shows 1,823/2,281 matches in test files and 458 in non-test source; those 458 still require call-site classification and are not a count of Worker blockers.
 - [x] Map all 28 route modules to their mount paths, authentication boundaries, rate limits and direct dependency families in `cloudflare/ROUTE_MOUNT_MAP.md`.
 - [x] Map each route's direct service, DB, provider and runtime imports and propose repository-domain boundaries in `cloudflare/ROUTE_SERVICE_DEPENDENCY_MAP.md`.
 - [x] Map persistence and concurrency responsibilities for router, provider quota, rate limits, custom endpoints, model state, idempotency, cache, request logging and DB bootstrap in `cloudflare/CORE_SERVICE_PERSISTENCE_AUDIT.md`.
@@ -66,14 +66,14 @@
 - [x] Create a consolidated hosted Worker/local companion feature matrix in `cloudflare/HOSTED_LOCAL_SCOPE_MATRIX.md`.
 - [~] Resolve the open product decisions for local Ollama/Docker companion support, outbound HTTP/SOCKS proxy support and desktop/CLI relationship to the hosted API.
 
-**Small checklist status:** IN PROGRESS — baseline migration/schema/seed behavior, route mounts, direct service dependencies, provider registrations, middleware lifecycle and first-pass dashboard screen/API map are documented. The effective 124-call-site provider platform-to-adapter map and a source-level registry identity test are committed; golden fixtures, transitive service/repository tracing, full shared-client API discovery, scanner execution, test execution and hosted-scope classification remain open.
+**Small checklist status:** IN PROGRESS — baseline migration/schema/seed behavior, route mounts, direct service dependencies, provider registrations, middleware lifecycle and first-pass dashboard screen/API map are documented. The effective 124-call-site provider platform-to-adapter map and a source-level registry identity test are committed; golden fixtures, transitive service/repository tracing, full shared-client API discovery, scanner findings review, test execution and hosted-scope classification remain open.
 
 ## Main objective 2 — Build the Cloudflare runtime shell and preserve the original GUI
 
 **Outcome:** The original React dashboard and backend HTTP routes run through a Worker entry point, with no deployment yet.
 
 ### Small checklist 2.1 — Runtime compatibility spike
-- [~] Add a dedicated Worker entry point and probe the supported Express HTTP bridge — an isolated Express 5 probe uses `cloudflare:node` `httpServerHandler`; runtime bundling and HTTP smoke tests are not yet run. GitHub Actions validation is intentionally deferred until implementation is substantially complete.
+- [~] Add a dedicated Worker entry point and probe the supported Express HTTP bridge — an isolated Express 5 probe uses `cloudflare:node` `httpServerHandler`; runtime bundling and HTTP smoke tests are not yet run. A dedicated GitHub Actions validation workflow now runs dependency-free SQL checks before the Worker typecheck and protocol regression suite.
 - [x] Classify original Express middleware into reusable policy, Worker-native replacement and runtime-test-required groups in `cloudflare/MIDDLEWARE_RUNTIME_AUDIT.md`.
 - [x] Add source-level Worker fixtures for streaming request/response behavior, cancellation and error propagation; actual runtime validation remains pending.
 - [x] Confirm synchronous DB initialization and process bootstrap remain outside the isolated Express bridge and production Worker entrypoint.
@@ -93,6 +93,7 @@
 
 ### Small checklist 2.3 — Runtime shell quality gate
 - [x] Add a strict Worker TypeScript project configuration and a dedicated `typecheck` package script; execution remains pending.
+- [x] Add a dependency-free SQLite smoke test that applies all eight current Worker D1 migrations in order and exercises the migrated client RPM UPSERT; run it in the Worker validation workflow.
 - [ ] Worker local dev starts.
 - [ ] Original dashboard loads from Worker assets.
 - [x] Add source-level authenticated admin API integration smoke coverage; execution remains pending.
@@ -103,6 +104,7 @@
 - [x] Add a Worker-native Fetch transport module with a typed error boundary in `cloudflare/worker/src/provider-transport.ts`.
 - [x] Enforce the initial hosted endpoint policy: HTTPS, standard port, public hostname only, no IP literals/local names, embedded credentials, query strings or fragments.
 - [x] Reject upstream redirects rather than following an unvalidated destination.
+- [x] Add regression cases for non-canonical IPv4 literals (integer, octal, hexadecimal, abbreviated) and IPv4-mapped IPv6 loopback forms; verify all seven are rejected by the Worker URL validator.
 - [x] Add a response-header deadline and propagate downstream request cancellation through the upstream fetch.
 - [x] Route the Worker MVP chat-completion path through the new transport while preserving streamed response bodies.
 - [x] Add source-level Vitest coverage for URL policy, redirects, abort-signal propagation, header timeout, mid-stream stall and downstream cancellation in `server/src/__tests__/cloudflare/provider-transport.test.ts`.
@@ -487,11 +489,11 @@
 
 ## Failed / blocked items
 
-One inventory task is currently blocked by the unavailable GitHub clone/network path. A task is marked `[!]` only after an actual attempt produces a reproducible blocker. Record the reason, evidence, impact, workaround and next action here.
+No inventory task is currently marked blocked. A task is marked `[!]` only after an actual attempt produces a reproducible blocker. Record the reason, evidence, impact, workaround and next action here.
 
 | Task | Status | Evidence / reason | Next action |
 |---|---|---|---|
-| 1.2 scanner execution | Blocked | `git clone` failed because GitHub DNS could not be resolved in the execution environment. The scanner is committed but has not run. | Run in a network-enabled checkout and review its findings. |
+| 1.2 scanner execution | Complete | Executed against the uploaded branch snapshot: 961 files scanned and 2,281 raw matches. | Review match accuracy and classify findings by runtime boundary; do not treat raw counts as incompatibility counts. |
 | 2.2 original auth parity | In progress | `/api/auth/status`, `setup`, `login`, `logout`, and `me` now return/use Bearer-token sessions; migration `0003_dashboard_email.sql` adds administrator email. Full security and browser validation remain. | Finish auth lifecycle/security parity, then port the dashboard's remaining `/api/*` routes. |
 
 ## Future changes / decisions register
@@ -510,20 +512,44 @@ One inventory task is currently blocked by the unavailable GitHub clone/network 
 
 **Current small checklist:** 5.2 — migrate the original provider families. The Worker now has a generic OpenAI-compatible upstream adapter, durable provider cooldowns, on-demand health/model discovery, and inbound compatibility bridges for OpenAI Chat/Responses/Completions/Embeddings/Moderation, Gemini generateContent, Anthropic Messages and Ollama chat/generate. These bridges are explicitly scoped to configured OpenAI-compatible upstreams; they do not replace the original 124 platform registrations or their dedicated provider protocols.
 
-**Completed so far:** original React/Vite asset binding and SPA fallback are configured; unported API namespaces return explicit JSON 501 responses; dashboard password/email lifecycle and reset flows are implemented at source level; D1-backed login and client API RPM limits are implemented; provider credential rotation and provider/client-key administration are implemented; Worker Fetch/Web Streams transport has URL restrictions, redirect rejection, response-header timeout, stream-stall watchdog and cancellation; chat, Responses, legacy Completions, embeddings, moderation, Gemini, Anthropic and Ollama compatibility routes are implemented with documented unsupported semantics; provider cooldowns and Retry-After parsing are shared across inference routes; on-demand provider health/model discovery and common API path aliases are implemented; Worker route integration and protocol golden test sources are committed. The Python SQLite smoke harness previously passed its four storage SQL-semantics checks, and the new client RPM UPSERT pattern passed five in-memory SQLite assertions. None of the new Vitest suites or Worker typecheck has been executed.
+**Completed so far:** original React/Vite asset binding and SPA fallback are configured; unported API namespaces return explicit JSON 501 responses; dashboard password/email lifecycle and reset flows are implemented at source level; D1-backed login and client API RPM limits are implemented; provider credential rotation and provider/client-key administration are implemented; Worker Fetch/Web Streams transport has URL restrictions, redirect rejection, response-header timeout, stream-stall watchdog and cancellation; chat, Responses, legacy Completions, embeddings, moderation, Gemini, Anthropic and Ollama compatibility routes are implemented with documented unsupported semantics; provider cooldowns and Retry-After parsing are shared across inference routes; on-demand provider health/model discovery and common API path aliases are implemented; Worker route integration and protocol golden test sources are committed. The Python SQLite smoke harness passes 13/13 storage SQL-semantics checks. A separate dependency-free migration test passes 2/2 checks, applying all eight ordered Worker D1 migrations and exercising the client RPM UPSERT against the migrated schema. The client RPM UPSERT pattern also passed five earlier in-memory SQLite assertions. Seven alternate IP-literal forms were also rejected by a direct Node smoke check; matching Vitest cases were added but the suite itself has not yet run. None of the new Vitest suites or Worker typecheck has passed yet.
 
-**Blocked:** local repository execution remains blocked because the earlier Git clone failed when GitHub DNS could not be resolved. The scanner, provider registry test, Worker typecheck, Wrangler runtime and D1 integration have not been run.
+**Validation limitations:** the uploaded ZIP is available locally, but npm dependencies are incomplete. `npm --prefix cloudflare/worker run typecheck` currently stops because `@cloudflare/workers-types` is not installed; the Cloudflare Vitest command stops because the `vitest` executable is unavailable. An offline `npm ci` confirms the required `zod@4.6.7` package is not cached. The scanner and SQLite migration smoke checks did run. Provider registry test, Worker typecheck, Wrangler runtime and live D1 integration remain unverified.
 
-**Next task:** in a runnable checkout, run `npm run test:cloudflare-worker -w server` and `npm run typecheck -w @freellmapi/cloudflare-worker` (or the equivalent Worker package command), fix all compile/test failures, then port the original shared provider base and begin the dedicated native provider adapters. Continue the page-child dashboard API reconciliation and resolve the D1-versus-Durable-Objects storage decision using runtime evidence. Do not claim test execution until it has actually passed.
+**Next task:** restore/install the exact lockfile dependencies, then run `npm run test:cloudflare-worker -w server` and `npm --prefix cloudflare/worker run typecheck`; fix every compile/test failure before claiming runtime validation. In parallel, review the scanner findings and then port the original shared provider base and dedicated native provider adapters. Continue dashboard API reconciliation and resolve the D1-versus-Durable-Objects decision using runtime evidence.
 
-**No GitHub Actions have been added or run, and no production deployment has been attempted.**
+**GitHub Actions:** a dedicated Worker validation workflow is present on `cloudflare/worker-validation`. PR validation run `52581757107` was cancelled before its job executed; the updated workflow has not yet produced a successful run. No production deployment or database migration has been attempted.
 
 ## Progress snapshot (2026-12-29)
 
-- **Completed:** 265/378 checklist items (70.1%).
+- **Completed:** 268/378 checklist items (70.9%).
 - **In progress:** 11.
 - **Not started:** 100.
 - **Blocked:** 1.
 - **Decision needed:** 1.
 
 Only completed checklist items count toward the percentage. In-progress items are not half-counted. This is implementation/source-and-audit checklist progress, not feature-parity or runtime-readiness percentage. Source-level test authoring is tracked separately from test execution.
+
+
+## Provider identity foundation — 2026-12-29
+
+- [x] Add an additive D1 migration for platform_id, adapter_type, and JSON-object adapter_config_json.
+- [x] Backfill existing generic MVP rows as custom + openai_compatible.
+- [x] Persist provider identity on manual creation and expose it in admin provider list/detail responses.
+- [x] Reject unported native platform and adapter claims rather than silently routing them through generic OpenAI-compatible transport.
+- [x] Add six pure selection tests and migration tests for backfill defaults and JSON-object constraints.
+- [x] Document the platform identity versus Worker adapter distinction in cloudflare/PROVIDER_ADAPTER_REGISTRY_DESIGN.md.
+- [ ] Execute Vitest and full Worker typecheck after dependencies are restored.
+- [ ] Add native adapter implementations with per-platform golden fixtures; no native platform is claimed as supported yet.
+
+Validation from the local ZIP working copy: storage/auth SQLite suite 13/13 passed; ordered D1 migration suite 4/4 passed; standalone strict TypeScript check for provider-adapter.ts passed. Full Worker typecheck, Vitest, Wrangler runtime and live D1 remain unverified because npm dependencies could not be installed in this environment.
+
+
+### Adapter dispatch safety follow-up
+
+- [x] Restrict public model listing, model lookup, chat, embeddings, moderation, and Ollama tag discovery to the only enabled adapter pair (custom + openai_compatible).
+- [x] Reject unsupported adapter metadata during provider health/model inspection instead of probing it through generic OpenAI-compatible HTTP.
+- [x] Add a strict dispatch guard and four assertions covering accepted and rejected platform/adapter combinations.
+- [ ] Expand the static adapter registry only alongside a real adapter implementation and golden protocol tests.
+
+Local verification after this change: all 11 Worker TypeScript source files pass TypeScript syntax transpilation; the standalone adapter module passes strict typechecking; adapter selection/dispatch checks pass 10/10 direct Node assertions; D1 migration tests pass 4/4; storage/auth SQL tests pass 13/13. Full project typecheck and Vitest remain pending dependency installation.

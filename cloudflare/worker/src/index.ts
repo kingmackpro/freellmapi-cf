@@ -1,11 +1,15 @@
+import { DASHBOARD_HTML } from "./dashboard.js";
 import { fetchProviderWithHeaderTimeout, normalizeHostedProviderBaseUrl } from "./provider-transport.js";
 import { buildOpenAICompatibleRequest, createOpenAICompatibleResponse, shouldFallbackToNextProvider } from "./openai-compatible.js";
 import { providerCooldownMs } from "./provider-cooldown.js";
+import { OPENAI_COMPATIBLE_PROVIDER_PLATFORMS, isCanonicalProviderBaseUrl, isSupportedProviderAdapter, parseProviderAdapterSelection } from "./provider-adapter.js";
 import { buildChatBodyFromLegacyCompletion, createLegacyCompletionResponse } from "./legacy-completions.js";
 import { buildChatBodyFromGemini, createGeminiResponse } from "./gemini-compat.js";
 import { buildChatBodyFromAnthropic, createAnthropicResponse } from "./anthropic-compat.js";
 import { buildChatBodyFromOllama, createOllamaResponse } from "./ollama-compat.js";
 import { buildChatBodyFromResponses, createResponsesResponse } from "./responses-compat.js";
+import { fetchVerifiedCatalogPreview } from "./catalog-verification.js";
+import { recordProviderQuota } from "./provider-quota.js";
 
 export interface Env {
   DB: D1Database;
@@ -15,6 +19,8 @@ export interface Env {
   /** One-time code required for public first-run account creation. */
   SETUP_CODE?: string;
   CLIENT_RPM_LIMIT?: string;
+  CATALOG_BASE_URL?: string;
+  CATALOG_PUBLIC_KEY_SPKI?: string;
 }
 
 type ProviderRow = {
@@ -25,6 +31,9 @@ type ProviderRow = {
   api_key_enc: string;
   enabled: number;
   priority: number;
+  platform_id: string;
+  adapter_type: string;
+  adapter_config_json: string;
 };
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
@@ -75,26 +84,36 @@ async function encryptionKey(env: Env): Promise<CryptoKey> {
   if (!encoded) throw new Error("Encryption key is not initialized. Complete dashboard setup first.");
   const raw = base64ToBytes(encoded);
   if (raw.byteLength !== 32) throw new Error("Encryption key must contain 32 bytes");
-  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+  // Copy into an owned ArrayBuffer: modern TypeScript DOM definitions no longer
+  // accept Uint8Array<ArrayBufferLike> as a WebCrypto BufferSource.
+  const rawBuffer = new ArrayBuffer(raw.byteLength);
+  new Uint8Array(rawBuffer).set(raw);
+  return crypto.subtle.importKey("raw", rawBuffer, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
 async function encryptSecret(env: Env, secret: string): Promise<string> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ivBytes = crypto.getRandomValues(new Uint8Array(12));
+  const iv = new ArrayBuffer(ivBytes.byteLength);
+  new Uint8Array(iv).set(ivBytes);
   const ciphertext = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
     await encryptionKey(env),
     new TextEncoder().encode(secret),
   );
-  const combined = new Uint8Array(iv.length + ciphertext.byteLength);
-  combined.set(iv);
-  combined.set(new Uint8Array(ciphertext), iv.length);
+  const combined = new Uint8Array(ivBytes.length + ciphertext.byteLength);
+  combined.set(ivBytes);
+  combined.set(new Uint8Array(ciphertext), ivBytes.length);
   return btoa(String.fromCharCode(...combined));
 }
 
 async function decryptSecret(env: Env, encrypted: string): Promise<string> {
   const bytes = base64ToBytes(encrypted);
-  const iv = bytes.slice(0, 12);
-  const ciphertext = bytes.slice(12);
+  const ivBytes = bytes.slice(0, 12);
+  const ciphertextBytes = bytes.slice(12);
+  const iv = new ArrayBuffer(ivBytes.byteLength);
+  new Uint8Array(iv).set(ivBytes);
+  const ciphertext = new ArrayBuffer(ciphertextBytes.byteLength);
+  new Uint8Array(ciphertext).set(ciphertextBytes);
   const plaintext = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv },
     await encryptionKey(env),
@@ -190,7 +209,9 @@ function randomToken(bytes = 32): string {
 
 async function passwordHash(password: string, salt: Uint8Array): Promise<string> {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 310000, hash: "SHA-256" }, key, 256);
+  const saltBuffer = new ArrayBuffer(salt.byteLength);
+  new Uint8Array(saltBuffer).set(salt);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: saltBuffer, iterations: 100000, hash: "SHA-256" }, key, 256);
   return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -285,6 +306,65 @@ async function clearDashboardLoginAttempts(env: Env, email: string): Promise<voi
   await env.DB.prepare("DELETE FROM dashboard_login_attempts WHERE email_hash = ?").bind(emailHash).run();
 }
 
+
+async function unifiedApiKey(env: Env): Promise<string> {
+  const existing = await env.DB.prepare(
+    "SELECT key_enc FROM client_keys WHERE is_unified = 1 AND enabled = 1 LIMIT 1",
+  ).first<{ key_enc: string | null }>();
+  if (existing?.key_enc) return decryptSecret(env, existing.key_enc);
+
+  const key = `freellmapi-${[...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const hash = await sha256(key);
+  const encrypted = await encryptSecret(env, key);
+  try {
+    await env.DB.prepare(
+      "INSERT INTO client_keys (key_hash, key_enc, label, enabled, is_unified) VALUES (?, ?, 'Unified API key', 1, 1)",
+    ).bind(hash, encrypted).run();
+    return key;
+  } catch {
+    // Another simultaneous first request may have created the unique unified row.
+    const raced = await env.DB.prepare(
+      "SELECT key_enc FROM client_keys WHERE is_unified = 1 AND enabled = 1 LIMIT 1",
+    ).first<{ key_enc: string | null }>();
+    if (raced?.key_enc) return decryptSecret(env, raced.key_enc);
+    throw new Error("Could not initialize the unified API key");
+  }
+}
+
+async function regenerateUnifiedApiKey(env: Env): Promise<string> {
+  const key = `freellmapi-${[...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const hash = await sha256(key);
+  const encrypted = await encryptSecret(env, key);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM client_keys WHERE is_unified = 1"),
+    env.DB.prepare("INSERT INTO client_keys (key_hash, key_enc, label, enabled, is_unified) VALUES (?, ?, 'Unified API key', 1, 1)").bind(hash, encrypted),
+  ]);
+  return key;
+}
+
+async function probeProviderKey(env: Env, row: {id:number;platform_id:string;key_enc:string}): Promise<{status:"healthy"|"invalid"|"rate_limited"|"error";httpStatus:number|null;latencyMs:number;message:string|null}> {
+  const started=Date.now();
+  const platform=row.platform_id as keyof typeof OPENAI_COMPATIBLE_PROVIDER_PLATFORMS;
+  const config=OPENAI_COMPATIBLE_PROVIDER_PLATFORMS[platform];
+  if(!config)return {status:"error",httpStatus:null,latencyMs:0,message:"No health-check adapter is available for this provider yet"};
+  let key:string;
+  try{key=await decryptSecret(env,row.key_enc);}catch{return {status:"error",httpStatus:null,latencyMs:Date.now()-started,message:"Could not decrypt stored credential"};}
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),10_000);
+  try{
+    const response=await fetch(config.baseUrl.replace(/\\/+$/,"")+"/models",{
+      method:"GET",headers:{authorization:"Bearer "+key,accept:"application/json"},signal:controller.signal,redirect:"error",
+    });
+    const latencyMs=Date.now()-started;
+    if(response.status===401||response.status===403)return {status:"invalid",httpStatus:response.status,latencyMs,message:"Provider rejected the credential"};
+    if(response.status===429)return {status:"rate_limited",httpStatus:429,latencyMs,message:"Provider rate-limited the health check"};
+    if(response.ok)return {status:"healthy",httpStatus:response.status,latencyMs,message:null};
+    return {status:"error",httpStatus:response.status,latencyMs,message:"Provider health endpoint returned HTTP "+response.status};
+  }catch(cause){
+    return {status:"error",httpStatus:null,latencyMs:Date.now()-started,message:cause instanceof Error&&cause.name==="AbortError"?"Provider health check timed out":"Provider health endpoint could not be reached"};
+  }finally{clearTimeout(timer);}
+}
+
 async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Response | null> {
   if (url.pathname === "/api/auth/status" && request.method === "GET") {
     const admin = await env.DB.prepare("SELECT email FROM dashboard_admins WHERE id = 1").first<{ email: string | null }>();
@@ -296,6 +376,17 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
       desktop: false,
       ...(authenticated ? { authSource: "password", hasLocalPassword: true, reauthenticatedUntilMs: null } : {}),
     });
+  }
+
+  if (url.pathname === "/api/settings/api-key" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Dashboard authentication required", 401, "authentication_error");
+    try { return json({ apiKey: await unifiedApiKey(env) }); }
+    catch (cause) { return error(cause instanceof Error ? cause.message : "Could not load unified API key", 500, "server_error"); }
+  }
+  if (url.pathname === "/api/settings/api-key/regenerate" && request.method === "POST") {
+    if (!(await requireAdmin(request, env))) return error("Dashboard authentication required", 401, "authentication_error");
+    try { return json({ apiKey: await regenerateUnifiedApiKey(env) }); }
+    catch (cause) { return error(cause instanceof Error ? cause.message : "Could not regenerate unified API key", 500, "server_error"); }
   }
   if (url.pathname === "/api/auth/setup" && request.method === "POST") {
     const existing = await env.DB.prepare("SELECT id FROM dashboard_admins WHERE id = 1").first();
@@ -499,6 +590,19 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     return issueSession(env, updatedAdmin?.email ?? null, 200, true);
   }
 
+  if (url.pathname === "/admin/catalog/preview" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Dashboard authentication required", 401, "authentication_error");
+    try {
+      const preview = await fetchVerifiedCatalogPreview({
+        baseUrl: env.CATALOG_BASE_URL,
+        publicKeySpkiBase64: env.CATALOG_PUBLIC_KEY_SPKI,
+      });
+      return json({ verified: true, applied: false, preview });
+    } catch (cause) {
+      return error(cause instanceof Error ? cause.message : "Catalog preview failed", 502, "catalog_error");
+    }
+  }
+
   if (url.pathname === "/admin/status" && request.method === "GET") {
     const admin = await env.DB.prepare("SELECT id FROM dashboard_admins WHERE id = 1").first();
     const authenticated = admin ? await requireAdmin(request, env) : false;
@@ -533,7 +637,183 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     return new Response(JSON.stringify({ success: true }), {
       headers: { ...JSON_HEADERS, "set-cookie": "flc_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0" },
     });
+  }  if (url.pathname === "/api/keys/providers" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required",401,"authentication_error");
+    const keyRows=await env.DB.prepare("SELECT platform_id,COUNT(*) AS key_count,SUM(CASE WHEN enabled=1 THEN 1 ELSE 0 END) AS enabled_key_count,SUM(CASE WHEN status='healthy' THEN 1 ELSE 0 END) AS healthy_key_count FROM provider_keys GROUP BY platform_id").all<{platform_id:string;key_count:number;enabled_key_count:number;healthy_key_count:number}>();
+    const modelRows=await env.DB.prepare("SELECT platform_id,COUNT(*) AS model_count FROM providers WHERE enabled=1 GROUP BY platform_id").all<{platform_id:string;model_count:number}>();
+    const keys=new Map(keyRows.results.map(r=>[r.platform_id,r]));
+    const models=new Map(modelRows.results.map(r=>[r.platform_id,r.model_count]));
+    const providers=Object.entries(OPENAI_COMPATIBLE_PROVIDER_PLATFORMS).map(([platform,meta])=>{
+      const row=keys.get(platform);
+      return {platform,name:meta.name,kind:"chat",supportsChat:true,keyless:false,configured:(row?.key_count??0)>0,keyCount:row?.key_count??0,enabledKeyCount:row?.enabled_key_count??0,healthyKeyCount:row?.healthy_key_count??0,modelCount:models.get(platform)??0};
+    }).sort((a,b)=>a.name.localeCompare(b.name));
+    return json({providers,summary:{total:providers.length,configured:providers.filter(p=>p.configured).length,unconfigured:providers.filter(p=>!p.configured).length}});
   }
+  if (url.pathname === "/api/quota" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required",401,"authentication_error");
+    const rows=await env.DB.prepare("SELECT s.provider_id,s.platform_id,p.name AS provider_name,s.quota_pool_key,s.metric,s.limit_value,s.remaining_value,s.reset_at,s.source,s.confidence,s.status_code,s.notes,s.observed_at FROM provider_quota_state s LEFT JOIN providers p ON p.id=s.provider_id ORDER BY s.platform_id,p.name,s.metric").all();
+    const summary=await env.DB.prepare("SELECT platform_id,COUNT(*) AS metrics,MAX(observed_at) AS last_observed FROM provider_quota_state GROUP BY platform_id ORDER BY platform_id").all();
+    return json({data:rows.results,summary:summary.results,generatedAt:new Date().toISOString()});
+  }
+  if (url.pathname === "/api/health" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required",401,"authentication_error");
+    const rows=await env.DB.prepare("SELECT platform_id,COUNT(*) AS total_keys,SUM(CASE WHEN enabled=1 THEN 1 ELSE 0 END) AS enabled_keys,SUM(CASE WHEN status='healthy' THEN 1 ELSE 0 END) AS healthy_keys,SUM(CASE WHEN status='invalid' THEN 1 ELSE 0 END) AS invalid_keys,SUM(CASE WHEN status='rate_limited' THEN 1 ELSE 0 END) AS rate_limited_keys,SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS error_keys,SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END) AS unknown_keys FROM provider_keys GROUP BY platform_id").all<{platform_id:string;total_keys:number;enabled_keys:number;healthy_keys:number;invalid_keys:number;rate_limited_keys:number;error_keys:number;unknown_keys:number}>();
+    const keys=await env.DB.prepare("SELECT id,platform_id,label,status,enabled,created_at,last_checked_at,last_healthy_at,last_health_error,last_latency_ms FROM provider_keys ORDER BY platform_id,created_at DESC").all();
+    return json({platforms:rows.results.map(r=>({platform:r.platform_id,totalKeys:r.total_keys,enabledKeys:r.enabled_keys,healthyKeys:r.healthy_keys,invalidKeys:r.invalid_keys,rateLimitedKeys:r.rate_limited_keys,errorKeys:r.error_keys,unknownKeys:r.unknown_keys})),keys:keys.results});
+  }
+  if (url.pathname.startsWith("/api/health/check/") && request.method === "POST") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required",401,"authentication_error");
+    const id=Number(url.pathname.slice("/api/health/check/".length));
+    if(!Number.isSafeInteger(id)||id<1)return error("Invalid provider key id");
+    const row=await env.DB.prepare("SELECT id,platform_id,key_enc FROM provider_keys WHERE id=?").bind(id).first<{id:number;platform_id:string;key_enc:string}>();
+    if(!row)return error("Provider key not found",404);
+    const result=await probeProviderKey(env,row);
+    await env.DB.prepare("UPDATE provider_keys SET status=?,last_checked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_healthy_at=CASE WHEN ?='healthy' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE last_healthy_at END,last_health_error=?,last_latency_ms=? WHERE id=?").bind(result.status,result.status,result.message,result.latencyMs,id).run();
+    return json({keyId:id,...result});
+  }
+  if (url.pathname === "/api/health/check-all" && request.method === "POST") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required",401,"authentication_error");
+    const rows=await env.DB.prepare("SELECT id,platform_id,key_enc FROM provider_keys WHERE enabled=1 ORDER BY platform_id,id").all<{id:number;platform_id:string;key_enc:string}>();
+    const results=[];
+    for(let i=0;i<rows.results.length;i+=4){
+      const batch=rows.results.slice(i,i+4);
+      const checked=await Promise.all(batch.map(async row=>{
+        const result=await probeProviderKey(env,row);
+        await env.DB.prepare("UPDATE provider_keys SET status=?,last_checked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_healthy_at=CASE WHEN ?='healthy' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE last_healthy_at END,last_health_error=?,last_latency_ms=? WHERE id=?").bind(result.status,result.status,result.message,result.latencyMs,row.id).run();
+        return {keyId:row.id,platform:row.platform_id,...result};
+      }));
+      results.push(...checked);
+    }
+    return json({success:true,checked:results.length,results});
+  }
+  if (url.pathname === "/api/keys" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
+    const rows=await env.DB.prepare("SELECT id,platform_id,label,key_enc,enabled,status,created_at,last_checked_at,last_healthy_at,last_health_error,last_latency_ms FROM provider_keys ORDER BY platform_id,id").all<{id:number;platform_id:string;label:string;key_enc:string;enabled:number;status:string;created_at:string;last_checked_at:string|null;last_healthy_at:string|null;last_health_error:string|null;last_latency_ms:number|null}>();
+    const data=await Promise.all(rows.results.map(async row=>{
+      let maskedKey="****";
+      try{const value=await decryptSecret(env,row.key_enc);maskedKey=value.length<=8?"****":value.slice(0,3)+"…"+value.slice(-4);}catch{maskedKey="[decrypt failed]";}
+      return {id:row.id,platform:row.platform_id,label:row.label,maskedKey,baseUrl:null,apiUrl:null,status:row.status,enabled:!!row.enabled,keyless:false,keyOptional:false,exportable:true,createdAt:row.created_at,lastCheckedAt:row.last_checked_at,lastHealthyAt:row.last_healthy_at,lastHealthError:row.last_health_error,lastLatencyMs:row.last_latency_ms,modelScope:null,models:[]};
+    }));
+    return json(data);
+  }
+  if (url.pathname.startsWith("/api/keys/") && request.method === "DELETE") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
+    const id=Number(url.pathname.slice("/api/keys/".length));
+    if(!Number.isSafeInteger(id)||id<1)return error("Invalid provider key id");
+    const result=await env.DB.prepare("DELETE FROM provider_keys WHERE id=?").bind(id).run();
+    if(!result.meta.changes)return error("Provider key not found",404);
+    return json({success:true});
+  }
+  if (url.pathname === "/api/keys/export" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
+    const password=request.headers.get("x-reauth-password")||"";
+    if(!password)return error("Re-enter your dashboard password to export provider keys",403,"reauth_required");
+    const admin=await env.DB.prepare("SELECT password_salt,password_hash FROM dashboard_admins WHERE id=1").first<{password_salt:string;password_hash:string}>();
+    if(!admin)return error("Dashboard account is not configured",401,"authentication_error");
+    const candidate=await passwordHash(password,base64ToBytes(admin.password_salt));
+    if(!equalBytes(new TextEncoder().encode(candidate),new TextEncoder().encode(admin.password_hash)))return error("Dashboard password is incorrect",403,"reauth_failed");
+    const format=url.searchParams.get("format")||"json";
+    if(!["json","env","csv"].includes(format))return error("format must be json, env, or csv");
+    const rows=await env.DB.prepare("SELECT platform_id,api_key_enc,name,base_url FROM providers ORDER BY platform_id,id").all<{platform_id:string;api_key_enc:string;name:string;base_url:string}>();
+    const seen=new Set<string>(), keys:Array<{platform:string;key:string;label:string;baseUrl?:string}>=[];
+    for(const row of rows.results){try{const key=await decryptSecret(env,row.api_key_enc);if(!key||key==="no-key")continue;const identity=row.platform_id+":"+await sha256(key);if(seen.has(identity))continue;seen.add(identity);keys.push({platform:row.platform_id,key,label:row.name,...(row.platform_id==="custom"?{baseUrl:row.base_url}:{})});}catch{}}
+    const importedRows=await env.DB.prepare("SELECT platform_id,label,key_enc,key_hash FROM provider_keys WHERE enabled=1 ORDER BY platform_id,id").all<{platform_id:string;label:string;key_enc:string;key_hash:string}>();
+    for(const row of importedRows.results){const identity=row.platform_id+":"+row.key_hash;if(seen.has(identity))continue;try{const key=await decryptSecret(env,row.key_enc);seen.add(identity);keys.push({platform:row.platform_id,key,label:row.label});}catch{}}
+    if(!keys.length)return error("No provider keys to export",404);
+    let body="",type="application/json; charset=utf-8",filename="freellmapi-keys.json";
+    if(format==="env"){type="text/plain; charset=utf-8";filename="freellmapi-keys.env";body=keys.map((k,i)=>k.platform==="custom"?"CUSTOM_"+(i+1)+"_BASE_URL="+k.baseUrl+"\nCUSTOM_"+(i+1)+"_KEY="+k.key:k.platform.toUpperCase()+"_KEY="+k.key).join("\n\n")+"\n";}
+    else if(format==="csv"){type="text/csv; charset=utf-8";filename="freellmapi-keys.csv";const cell=(v:string)=>"\""+v.replace(/"/g,"\"\"")+"\"";body=["platform,key,label,base_url",...keys.map(k=>[k.platform,k.key,k.label,k.baseUrl||""].map(cell).join(","))].join("\n")+"\n";}
+    else body=JSON.stringify({version:1,exportedAt:new Date().toISOString(),source:"freellmapi",keys},null,2);
+    return new Response(body,{headers:{...CORS_HEADERS,"content-type":type,"content-disposition":"attachment; filename=\""+filename+"\"","cache-control":"no-store"}});
+  }
+  if (url.pathname === "/api/keys/preview" && request.method === "POST") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
+    try {
+      const form = await request.formData();
+      const files = form.getAll("files").filter((v): v is File => v instanceof File);
+      if (!files.length) return error("No files uploaded");
+      if (files.length > 10) return error("Too many files. Maximum is 10", 413);
+      const supported = new Set(["env","json","jsonc","md","txt","csv"]);
+      const keys: ImportedKey[] = [], skipped: string[] = [];
+      let totalBytes=0;
+      for (const file of files) {
+        const ext=file.name.toLowerCase().split(".").pop()||"";
+        totalBytes+=file.size;
+        if (!supported.has(ext)) return error("Unsupported file type: "+file.name);
+        if (file.size>5*1024*1024||totalBytes>5*1024*1024) return error("Import files exceed the 5MB total limit",413);
+        const parsed=parseImportText(await file.text(),file.name);
+        skipped.push(...parsed.skipped);
+        for(const item of parsed.keys) {
+          const platform=item.detectedPlatform;
+          if(platform && platform!=="custom" && !IMPORT_PLATFORMS.has(platform)) item.detectedPlatform=null;
+          let duplicate=false;
+          const hash=await sha256(item.keyValue.trim());
+          const saved=platform?await env.DB.prepare("SELECT id FROM provider_keys WHERE platform_id=? AND key_hash=? LIMIT 1").bind(platform,hash).first():null;
+          if(saved)duplicate=true;
+          if(!duplicate){
+            const rows=await env.DB.prepare("SELECT api_key_enc FROM providers WHERE platform_id=?").bind(platform||"").all<{api_key_enc:string}>();
+            for(const row of rows.results){try{if(await sha256(await decryptSecret(env,row.api_key_enc))===hash){duplicate=true;break;}}catch{}}
+          }
+          keys.push({...item,isDuplicate:duplicate});
+        }
+      }
+      return json({keys,total:keys.length,skipped,duplicates:keys.filter(k=>k.isDuplicate).length});
+    } catch(cause) { return error(cause instanceof Error?cause.message:"Could not preview import"); }
+  }
+  if (url.pathname === "/api/keys/import-selected" && request.method === "POST") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
+    let input:{keys?:unknown};
+    try{input=await request.json() as {keys?:unknown};}catch{return error("Request body must be valid JSON");}
+    if(!Array.isArray(input.keys)||input.keys.length>1000)return error("keys must be an array with at most 1000 entries");
+    let imported=0,modelsRegistered=0;
+    const errors:Array<{key:string;error:string}>=[];
+    const seen=new Set<string>();
+    for(const raw of input.keys){
+      if(!raw||typeof raw!=="object"){errors.push({key:"unknown",error:"Invalid key entry"});continue;}
+      const item=raw as {keyName?:unknown;keyValue?:unknown;platform?:unknown;baseUrl?:unknown;models?:unknown};
+      const label=typeof item.keyName==="string"?item.keyName.trim().slice(0,200):String(item.platform||"imported");
+      const value=typeof item.keyValue==="string"?item.keyValue.trim():"";
+      const platform=typeof item.platform==="string"?item.platform.toLowerCase():"";
+      if(!value){errors.push({key:label,error:"Key value is required"});continue;}
+      if(platform==="custom"){
+        if(typeof item.baseUrl!=="string"||!Array.isArray(item.models)||!item.models.length){errors.push({key:label,error:"Custom providers require a base URL and at least one model"});continue;}
+        try{
+          const base=normalizeBaseUrl(item.baseUrl);
+          const encrypted=await encryptSecret(env,value);
+          for(const model of item.models.slice(0,200)){
+            const id=typeof model==="string"?model:(model&&typeof model==="object"&&typeof (model as any).id==="string"?(model as any).id:"");
+            if(!id.trim())continue;
+            await env.DB.prepare("INSERT INTO providers (name,base_url,model,model_alias,api_key_enc,enabled,priority,platform_id,adapter_type,adapter_config_json) VALUES (?,?,?,?,?,1,100,'custom','openai_compatible','{}')")
+              .bind(label||"Imported custom endpoint",base,id.trim(),id.trim(),encrypted).run();
+            imported++;modelsRegistered++;
+          }
+        }catch(cause){errors.push({key:label,error:cause instanceof Error?cause.message:"Custom endpoint import failed"});}
+        continue;
+      }
+      if(!IMPORT_PLATFORMS.has(platform)){errors.push({key:label,error:"Unsupported provider: "+platform});continue;}
+      const hash=await sha256(value);
+      const identity=platform+":"+hash;
+      if(seen.has(identity)){errors.push({key:label,error:"Duplicate key in this import"});continue;}
+      const stored=await env.DB.prepare("SELECT id FROM provider_keys WHERE platform_id=? AND key_hash=? LIMIT 1").bind(platform,hash).first<{id:number}>();
+      let legacyDuplicate=false;
+      if(!stored){
+        const existing=await env.DB.prepare("SELECT api_key_enc FROM providers WHERE platform_id=?").bind(platform).all<{api_key_enc:string}>();
+        for(const row of existing.results){try{if(await sha256(await decryptSecret(env,row.api_key_enc))===hash){legacyDuplicate=true;break;}}catch{}}
+      }
+      if(stored||legacyDuplicate){errors.push({key:label,error:"Duplicate key — already exists"});continue;}
+      try{
+        const encrypted=await encryptSecret(env,value);
+        const result=await env.DB.prepare("INSERT INTO provider_keys (platform_id,label,key_enc,key_hash,enabled,status) VALUES (?,?,?,?,1,'unknown')").bind(platform,label||platform,encrypted,hash).run();
+        const saved=await env.DB.prepare("SELECT id,platform_id,label,key_hash,enabled FROM provider_keys WHERE id=?").bind(result.meta.last_row_id).first<{id:number;platform_id:string;label:string;key_hash:string;enabled:number}>();
+        if(!saved||saved.key_hash!==hash||saved.platform_id!==platform||saved.enabled!==1)throw new Error("Credential write could not be verified");
+        seen.add(identity);imported++;
+      }catch(cause){errors.push({key:label,error:cause instanceof Error?cause.message:"Could not securely save provider credential"});}
+
+    }
+    return json({imported,modelsRegistered,errors,total:input.keys.length});
+  }
+
+
   return null;
 }
 
@@ -548,9 +828,11 @@ async function listModels(env: Env): Promise<Response> {
     SELECT p.model_alias AS id, 'model' AS object, COALESCE(CAST(strftime('%s', p.created_at) AS INTEGER), 0) AS created, p.name AS owned_by
     FROM providers p
     WHERE p.enabled = 1
+      AND p.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun', 'routeway', 'navy', 'xkiro', 'cheapllm', 'tokenreply', 'radeon', 'nvidia', 'openrouter', 'cheapllm', 'tokenreply', 'radeon', 'nvidia', 'openrouter') AND p.adapter_type = 'openai_compatible'
       AND p.id = (
         SELECT p2.id FROM providers p2
-        WHERE p2.enabled = 1 AND p2.model_alias = p.model_alias
+        WHERE p2.enabled = 1 AND p2.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun', 'routeway', 'navy', 'xkiro', 'cheapllm', 'tokenreply', 'radeon', 'nvidia', 'openrouter')
+          AND p2.adapter_type = 'openai_compatible' AND p2.model_alias = p.model_alias
         ORDER BY p2.priority ASC, p2.id ASC LIMIT 1
       )
     ORDER BY p.priority ASC, p.id ASC
@@ -562,7 +844,7 @@ async function getModel(env: Env, modelId: string): Promise<Response> {
   const model = await env.DB.prepare(`
     SELECT p.model_alias AS id, 'model' AS object, COALESCE(CAST(strftime('%s', p.created_at) AS INTEGER), 0) AS created, p.name AS owned_by
     FROM providers p
-    WHERE p.enabled = 1 AND p.model_alias = ?
+    WHERE p.enabled = 1 AND p.platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun', 'routeway', 'navy', 'xkiro', 'cheapllm', 'tokenreply', 'radeon', 'nvidia', 'openrouter') AND p.adapter_type = 'openai_compatible' AND p.model_alias = ?
     ORDER BY p.priority ASC, p.id ASC LIMIT 1
   `).bind(modelId).first<{ id: string; object: string; created: number; owned_by: string }>();
   return model ? json(model) : error(`Model '${modelId}' not found`, 404, "model_not_found");
@@ -662,7 +944,7 @@ async function ollamaTags(request: Request, env: Env): Promise<Response> {
   const rateLimited = await consumeClientApiRequest(bearer(request), env);
   if (rateLimited) return rateLimited;
   const { results } = await env.DB.prepare(
-    "SELECT model_alias, MIN(created_at) AS created_at FROM providers WHERE enabled = 1 GROUP BY model_alias ORDER BY MIN(priority), MIN(id)",
+    "SELECT model_alias, MIN(created_at) AS created_at FROM providers WHERE enabled = 1 AND platform_id = 'custom' AND adapter_type = 'openai_compatible' GROUP BY model_alias ORDER BY MIN(priority), MIN(id)",
   ).all<{ model_alias: string; created_at: string }>();
   return json({
     models: results.map((row) => ({
@@ -799,7 +1081,7 @@ async function createEmbeddings(request: Request, env: Env): Promise<Response> {
   }
 
   const { results } = await env.DB.prepare(
-    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority FROM providers WHERE enabled = 1 AND model_alias = ? ORDER BY priority ASC, id ASC",
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun', 'routeway', 'navy', 'xkiro', 'cheapllm', 'tokenreply', 'radeon', 'nvidia', 'openrouter') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
   ).bind(body.model).all<ProviderRow & { model_alias: string }>();
   if (!results.length) return error(`Model '${body.model}' is not configured`, 404, "model_not_found");
 
@@ -866,7 +1148,7 @@ async function createModeration(request: Request, env: Env): Promise<Response> {
     return error("Moderation input arrays must contain strings");
   }
   const { results } = await env.DB.prepare(
-    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority FROM providers WHERE enabled = 1 AND model_alias = ? ORDER BY priority ASC, id ASC",
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun', 'routeway', 'navy', 'xkiro', 'cheapllm', 'tokenreply', 'radeon', 'nvidia', 'openrouter') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
   ).bind(body.model).all<ProviderRow & { model_alias: string }>();
   if (!results.length) return error(`Model '${body.model}' is not configured`, 404, "model_not_found");
   const failures: string[] = [];
@@ -933,7 +1215,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
   }
 
   const { results } = await env.DB.prepare(
-    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority FROM providers WHERE enabled = 1 AND model_alias = ? ORDER BY priority ASC, id ASC",
+    "SELECT id, name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json FROM providers WHERE enabled = 1 AND platform_id IN ('custom', 'groq', 'cerebras', 'bai', 'anyapi', 'powertokens', 'mistral', 'kilo', 'ovh', 'huggingface', 'ollama', 'llm7', 'opencode', 'agnes', 'reka', 'siliconflow', 'bazaarlink', 'ainative', 'aion', 'requesty', 'nara', 'sealion', 'orcarouter', 'unorouter', 'qianfan', 'volcengine', 'longcat', 'xfyun', 'routeway', 'navy', 'xkiro', 'cheapllm', 'tokenreply', 'radeon', 'nvidia', 'openrouter') AND adapter_type = 'openai_compatible' AND model_alias = ? ORDER BY priority ASC, id ASC",
   ).bind(body.model).all<ProviderRow & { model_alias: string }>();
 
   if (!results.length) {
@@ -957,7 +1239,7 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
       const upstream = await fetchProviderWithHeaderTimeout(url, {
         method: "POST",
         headers: {
-          "authorization": `Bearer ${apiKey}`,
+          ...(apiKey === "no-key" && isKeylessProvider(provider.platform_id) ? {} : { "authorization": `Bearer ${apiKey}` }),
           "content-type": "application/json",
           "accept": request.headers.get("accept") || "application/json",
         },
@@ -967,8 +1249,10 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
 
       if (upstream.ok) {
         await clearProviderCooldown(env, provider.id);
+        try { await recordProviderQuota(env, provider, upstream); } catch (cause) { console.warn("[quota] observation write failed", cause instanceof Error ? cause.message : "unknown"); }
         return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
       }
+      try { await recordProviderQuota(env, provider, upstream); } catch (cause) { console.warn("[quota] observation write failed", cause instanceof Error ? cause.message : "unknown"); }
 
       if (!shouldFallbackToNextProvider(upstream.status)) {
         // Preserve the complete upstream error envelope and useful headers for
@@ -1006,9 +1290,19 @@ async function inspectProviderCatalog(
   signal?: AbortSignal,
 ): Promise<{ response: Response; models: Array<{ id: string; name: string; owned_by?: string }> }> {
   const provider = await env.DB.prepare(
-    "SELECT id, name, base_url, api_key_enc FROM providers WHERE id = ?",
-  ).bind(providerId).first<{ id: number; name: string; base_url: string; api_key_enc: string }>();
+    "SELECT id, name, base_url, api_key_enc, platform_id, adapter_type, adapter_config_json FROM providers WHERE id = ?",
+  ).bind(providerId).first<{
+    id: number;
+    name: string;
+    base_url: string;
+    api_key_enc: string;
+    platform_id: string;
+    adapter_type: string;
+  }>();
   if (!provider) throw new Error("Provider not found");
+  if (!isSupportedProviderAdapter(provider.platform_id, provider.adapter_type)) {
+    throw new Error("Provider adapter is not supported by this Worker build");
+  }
   const apiKey = await decryptSecret(env, provider.api_key_enc);
   const url = normalizeBaseUrl(provider.base_url) + "/models";
   const response = await fetchProviderWithHeaderTimeout(url, {
@@ -1034,13 +1328,119 @@ async function inspectProviderCatalog(
   return { response, models };
 }
 
+
+const KEYLESS_PROVIDER_DEFAULTS = [
+  {
+    platformId: "kilo",
+    name: "Kilo Gateway",
+    baseUrl: "https://api.kilo.ai/api/gateway/v1",
+    model: "nvidia/nemotron-3-super-120b-a12b:free",
+    alias: "kilo/nvidia/nemotron-3-super-120b-a12b:free",
+    priority: 10,
+  },
+] as const;
+
+function isKeylessProvider(platformId: string): boolean {
+  return platformId === "kilo" || platformId === "ovh";
+}
+
+async function ensureDefaultKeylessProviders(env: Env): Promise<void> {
+  for (const item of KEYLESS_PROVIDER_DEFAULTS) {
+    const existing = await env.DB.prepare(
+      "SELECT id FROM providers WHERE platform_id = ? AND model_alias = ? LIMIT 1",
+    ).bind(item.platformId, item.alias).first();
+    if (existing) continue;
+    const encrypted = await encryptSecret(env, "no-key");
+    await env.DB.prepare(
+      "INSERT INTO providers (name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json) VALUES (?, ?, ?, ?, ?, 1, ?, ?, 'openai_compatible', ?)",
+    ).bind(item.name, item.baseUrl, item.model, item.alias, encrypted, item.priority, item.platformId, JSON.stringify({ keyless: true })).run();
+  }
+}
+
+
+const IMPORT_PLATFORMS = new Set(["aclide","speka","kenari","kiosapi","beatapi","halx","aisense","classifierdev","tanod","nutrient","apinex","iteracompute","typhoon","plugsky","inferbase","simplellm","llmtr","gizmo","blockrun","moondream","jamai","nabh","zro","novai","apify","varosity","cloudinary","nyckel","apiverve","speechflow","sttai","60db","meldport","numes","pinecone","mixlayer","gonkabroker","nagaai","gradium","rime","typecast","cartesia","silvr","stackbilt","toshiv","replicavox","freetts","voidai","meganova","kado","munito","freeinference","freemodel","google","groq","cerebras","sail","electronhub","experiential","router9","septor","clod","speechify","freeai","roboflow","blaze","lucidity","airforce","dreamprompting","waterfall","bai","radeon","nvidia","mistral","openrouter","cohere","cloudflare","zhipu","ollama","kilo","pollinations","ovh","llm7","huggingface","hfspaces","opencode","agnes","reka","siliconflow","routeway","bazaarlink","ainative","aion","requesty","navy","nara","sealion","orcarouter","unorouter","xkiro","anyapi","powertokens","puter","cheapllm","llmkiwi","tokenreply","modelscope","modelscopeintl","aihorde","qianfan","volcengine","longcat","xfyun"]);
+const IMPORT_PREFIXES: Record<string, string> = {
+  GROQ:"groq", CEREBRAS:"cerebras", BAI:"bai", ANYAPI:"anyapi", POWERTOKENS:"powertokens",
+  MISTRAL:"mistral", KILO:"kilo", OVH:"ovh", HUGGINGFACE:"huggingface", HF:"huggingface",
+  OLLAMA:"ollama", LLM7:"llm7", OPENCODE:"opencode", AGNES:"agnes", REKA:"reka",
+  SILICONFLOW:"siliconflow", BAZAARLINK:"bazaarlink", AINATIVE:"ainative", AION:"aion",
+  REQUESTY:"requesty", NARA:"nara", SEALION:"sealion", ORCAROUTER:"orcarouter",
+  UNOROUTER:"unorouter", QIANFAN:"qianfan", VOLCENGINE:"volcengine", LONGCAT:"longcat",
+  XFYUN:"xfyun", ROUTEWAY:"routeway", NAVY:"navy", XKIRO:"xkiro", CHEAPLLM:"cheapllm",
+  TOKENREPLY:"tokenreply", RADEON:"radeon", NVIDIA:"nvidia", OPENROUTER:"openrouter",
+};
+type ImportedKey = { keyName: string; keyValue: string; detectedPlatform: string | null; prefix: string; baseUrl?: string; models?: Array<{id:string;supportsTools?:boolean;supportsVision?:boolean}>; isDuplicate: boolean };
+function stripJsonComments(source: string): string {
+  let out = "", quote = "", escaped = false, line = false, block = false;
+  for (let i=0;i<source.length;i++) {
+    const c=source[i], n=source[i+1];
+    if (line) { if (c==="\n") { line=false; out+=c; } else out+=" "; continue; }
+    if (block) { if (c==="*"&&n==="/") { out+="  "; i++; block=false; } else out+=c==="\n"?"\n":" "; continue; }
+    if (quote) { out+=c; if (escaped) escaped=false; else if (c==="\\") escaped=true; else if (c===quote) quote=""; continue; }
+    if (c==='"') { quote=c; out+=c; }
+    else if (c==="/"&&n==="/") { out+="  "; i++; line=true; }
+    else if (c==="/"&&n==="*") { out+="  "; i++; block=true; }
+    else out+=c;
+  }
+  return out;
+}
+function parseEnvPairs(source: string): Array<{name:string;value:string}> {
+  const rows:Array<{name:string;value:string}>=[];
+  for (const raw of source.split(/\r?\n/)) {
+    const m=raw.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (!m) continue;
+    let value=m[2].trim();
+    if ((value.startsWith('"')&&value.endsWith('"'))||(value.startsWith("'")&&value.endsWith("'"))) value=value.slice(1,-1);
+    else value=value.replace(/\s+#.*$/,"").trim();
+    if (value) rows.push({name:m[1],value});
+  }
+  return rows;
+}
+function inferImportedPlatform(name: string): {platform:string|null;prefix:string} {
+  const upper=name.toUpperCase().replace(/_(API_KEY|KEY|TOKEN|SECRET)(?:_\d+)?$/,"");
+  const platform=IMPORT_PREFIXES[upper] ?? null;
+  return {platform,prefix:upper};
+}
+function parseImportText(source: string, filename: string): {keys:Array<Omit<ImportedKey,"isDuplicate">>;skipped:string[]} {
+  const keys:Array<Omit<ImportedKey,"isDuplicate">>=[], skipped:string[]=[];
+  const ext=filename.toLowerCase().split(".").pop()||"";
+  if (ext==="json"||ext==="jsonc") {
+    let data:any;
+    try { let text=ext==="jsonc"?stripJsonComments(source):source; text=text.replace(/,\s*([}\]])/g,"$1"); data=JSON.parse(text); }
+    catch { throw new Error("Invalid JSON/JSONC file"); }
+    const rows=Array.isArray(data)?data:Array.isArray(data?.keys)?data.keys:[];
+    for (const row of rows) {
+      if (!row||typeof row!=="object") continue;
+      const value=typeof row.key==="string"?row.key:typeof row.keyValue==="string"?row.keyValue:"";
+      const name=String(row.label||row.keyName||row.platform||"imported");
+      const platform=typeof row.platform==="string"?row.platform.toLowerCase():inferImportedPlatform(name).platform;
+      if (!value.trim()) {skipped.push(name+": empty key");continue;}
+      keys.push({keyName:name,keyValue:value,detectedPlatform:platform,prefix:platform?.toUpperCase()||"",...(typeof row.baseUrl==="string"?{baseUrl:row.baseUrl}:{}),...(Array.isArray(row.models)?{models:row.models.filter((m:any)=>m&&typeof m.id==="string").slice(0,200)}:{})});
+    }
+    if (!keys.length && !skipped.length) skipped.push("No supported key entries found in JSON file");
+    return {keys,skipped};
+  }
+  if (ext==="csv") {
+    const lines=source.split(/\r?\n/).filter(x=>x.trim());
+    const parse=(line:string)=>{const out:string[]=[];let v="",q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===","&&!q){out.push(v);v="";}else v+=c;}out.push(v);return out;};
+    let start=0;if(lines[0]?.toLowerCase().startsWith("platform,"))start=1;
+    for(let i=start;i<lines.length;i++){const c=parse(lines[i]);const platform=(c[0]||"").trim().toLowerCase(),value=(c[1]||"").trim();if(!platform||!value){skipped.push("CSV row "+(i+1)+": missing platform or key");continue;}keys.push({keyName:(c[2]||platform).trim(),keyValue:value,detectedPlatform:platform,prefix:platform.toUpperCase(),...(c[3]?.trim()?{baseUrl:c[3].trim()}:{})});}
+    return {keys,skipped};
+  }
+  const pairs=parseEnvPairs(source);
+  for(const pair of pairs){const inferred=inferImportedPlatform(pair.name);if(!inferred.platform){skipped.push(pair.name+": provider not recognized");continue;}keys.push({keyName:pair.name,keyValue:pair.value,detectedPlatform:inferred.platform,prefix:inferred.prefix});}
+  if(!keys.length&&!skipped.length) skipped.push("No provider API keys found");
+  return {keys,skipped};
+}
+
 async function adminRoute(request: Request, env: Env, url: URL): Promise<Response> {
   if (!(await requireAdmin(request, env))) return error("Admin authentication required", 401, "authentication_error");
 
 
+
   if (url.pathname === "/admin/overview" && request.method === "GET") {
     const providers = await env.DB.prepare("SELECT COUNT(*) AS count FROM providers").first<{ count: number }>();
-    const keys = await env.DB.prepare("SELECT COUNT(*) AS count FROM client_keys WHERE enabled = 1").first<{ count: number }>();
+    const keys = await env.DB.prepare("SELECT COUNT(*) AS count FROM client_keys WHERE enabled = 1 AND is_unified = 0").first<{ count: number }>();
     return json({ providers: providers?.count ?? 0, apiKeys: keys?.count ?? 0 });
   }
 
@@ -1074,8 +1474,9 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
   }
 
   if (url.pathname === "/admin/providers" && request.method === "GET") {
+    await ensureDefaultKeylessProviders(env);
     const { results } = await env.DB.prepare(
-      "SELECT id, name, base_url, model, model_alias, enabled, priority FROM providers ORDER BY priority, id",
+      "SELECT id, name, base_url, model, model_alias, platform_id, adapter_type, adapter_config_json, enabled, priority FROM providers ORDER BY priority, id",
     ).all();
     return json({ data: results });
   }
@@ -1086,17 +1487,26 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
     catch { return error("Request body must be valid JSON"); }
 
     const { name, base_url, model, model_alias, api_key } = input;
-    if (![name, base_url, model, model_alias, api_key].every((v) => typeof v === "string" && v.trim())) {
-      return error("name, base_url, model, model_alias and api_key are required");
+    if (![name, base_url, model, model_alias].every((v) => typeof v === "string" && v.trim()) || typeof api_key !== "string" || (!api_key.trim() && !isKeylessProvider(String(input.platform_id ?? "custom")))) {
+      return error("name, base_url, model and model_alias are required; API key may be blank only for supported keyless providers");
     }
 
     try {
       const normalizedUrl = normalizeBaseUrl(base_url as string);
-      const encrypted = await encryptSecret(env, api_key as string);
+      const encrypted = await encryptSecret(env, (api_key as string).trim() || "no-key");
+      const adapterSelection = parseProviderAdapterSelection({
+        platformId: input.platform_id,
+        adapterType: input.adapter_type,
+        config: input.adapter_config,
+      });
+      if (!adapterSelection.ok) return error(adapterSelection.message, 400, adapterSelection.code);
+      if (!isCanonicalProviderBaseUrl(adapterSelection.value.platformId, normalizedUrl)) {
+        return error("The base_url does not match the registered platform endpoint", 400, "invalid_request_error");
+      }
       const priority = Number.isInteger(input.priority) ? Number(input.priority) : 100;
       const result = await env.DB.prepare(
-        "INSERT INTO providers (name, base_url, model, model_alias, api_key_enc, enabled, priority) VALUES (?, ?, ?, ?, ?, 1, ?)",
-      ).bind(name, normalizedUrl, model, model_alias, encrypted, priority).run();
+        "INSERT INTO providers (name, base_url, model, model_alias, api_key_enc, enabled, priority, platform_id, adapter_type, adapter_config_json) VALUES (?, ?, ?, ?, ?, 1, ?, ?, 'openai_compatible', ?)",
+      ).bind(name, normalizedUrl, model, model_alias, encrypted, priority, adapterSelection.value.platformId, adapterSelection.value.configJson).run();
       return json({ success: true, id: result.meta.last_row_id }, 201);
     } catch (cause) {
       return error(cause instanceof Error ? cause.message : "Could not save provider");
@@ -1138,7 +1548,7 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
   const providerMatch = url.pathname.match(/^\/admin\/providers\/(\d+)$/);
   if (providerMatch && request.method === "GET") {
     const provider = await env.DB.prepare(`
-      SELECT id, name, base_url, model, model_alias, enabled, priority, created_at
+      SELECT id, name, base_url, model, model_alias, platform_id, adapter_type, adapter_config_json, enabled, priority, created_at
       FROM providers WHERE id = ?
     `).bind(Number(providerMatch[1])).first();
     return provider ? json(provider) : error("Provider not found", 404, "provider_not_found");
@@ -1193,7 +1603,7 @@ async function adminRoute(request: Request, env: Env, url: URL): Promise<Respons
 
   if (url.pathname === "/admin/api-keys" && request.method === "GET") {
     const { results } = await env.DB.prepare(
-      "SELECT id, label, enabled, created_at FROM client_keys ORDER BY id DESC",
+      "SELECT id, label, enabled, created_at FROM client_keys WHERE is_unified = 0 ORDER BY id DESC",
     ).all();
     return json({ data: results });
   }
@@ -1316,6 +1726,9 @@ export default {
       let model: string;
       try { model = decodeURIComponent(geminiRoute[1]); } catch { return geminiError("Invalid model identifier"); }
       return geminiGenerateContent(request, env, model, geminiRoute[2] === "streamGenerateContent");
+    }
+    if (url.pathname === "/admin" || url.pathname === "/admin/") {
+      return new Response(DASHBOARD_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     if (url.pathname.startsWith("/admin/")) return adminRoute(request, env, url);
 

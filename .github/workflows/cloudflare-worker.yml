@@ -1,0 +1,59 @@
+name: Cloudflare Worker validation
+
+on:
+  push:
+    branches: [main, cloudflare/worker-validation]
+    paths:
+      - "cloudflare/worker/**"
+      - "cloudflare/worker/prototypes/**"
+      - "cloudflare/scripts/**"
+      - "server/src/__tests__/cloudflare/**"
+      - "server/src/__tests__/providers/**"
+      - "server/src/providers/**"
+      - ".github/workflows/cloudflare-worker.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "cloudflare/worker/**"
+      - "cloudflare/worker/prototypes/**"
+      - "cloudflare/scripts/**"
+      - "server/src/__tests__/cloudflare/**"
+      - "server/src/__tests__/providers/**"
+      - "server/src/providers/**"
+      - ".github/workflows/cloudflare-worker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-worker-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  worker-validation:
+    name: Worker typecheck and Cloudflare regression tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Smoke-test existing Worker storage SQL semantics
+        run: python3 cloudflare/worker/prototypes/storage/sqlite-smoke-test.py
+      - name: Smoke-test the real Worker D1 migration chain
+        run: python3 cloudflare/scripts/test-worker-d1-migrations.py
+      - name: Test Worker provider adapter dispatch isolation
+        run: python3 cloudflare/scripts/test-worker-provider-dispatch.py
+      - name: Install monorepo dependencies
+        run: npm ci
+      - name: Build static client assets for the Worker dashboard
+        run: npm run build -w client
+      - name: Install isolated Worker package dependencies
+        run: npm install --prefix cloudflare/worker --no-package-lock
+      - name: Typecheck Cloudflare Worker
+        run: npm --prefix cloudflare/worker run typecheck
+      - name: Run Cloudflare Worker regression tests
+        run: npm run test:cloudflare-worker -w server
