@@ -1,0 +1,20 @@
+name = "freellmapi-reuse"
+main = "src/index.ts"
+compatibility_date = "2026-12-29"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "freellmapi-reuse-staging"
+database_id = "d92b9e51-0e46-41ef-9557-dc8f60d2aa8c"
+migrations_dir = "migrations"
+
+[observability]
+enabled = true
+
+[assets]
+directory = "../../client/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/health", "/admin/*", "/api", "/api/*", "/v1", "/v1/*", "/v1beta", "/v1beta/*", "/mcp", "/mcp/*"]
