@@ -25,11 +25,59 @@ const HEADER_SPECS: Record<string, QuotaSpec[]> = {
   router9:[{metric:"credits",limit:"x-credits-limit",remaining:"x-credits-remaining",reset:"x-credits-reset"}],
   blaze:[{metric:"tokens",limit:"x-ratelimit-limit-tokens",remaining:"x-ratelimit-remaining-tokens"}]
 };
-function parseReset(raw:string|null):string|null {
-  if(!raw)return null;
-  const value=raw.trim(), n=Number(value);
-  if(Number.isFinite(n)&&value!=="")return new Date(n>1e12?n:n>1e9?n*1000:Date.now()+n*1000).toISOString();
-  const date=Date.parse(value);return Number.isFinite(date)?new Date(date).toISOString():null;
+function parseReset(raw:string|null, now=Date.now()):string|null {
+  if(!raw?.trim())return null;
+  const value=raw.trim();
+  let milliseconds:number;
+  if(/^\\d+(?:\\.\\d+)?$/.test(value)){
+    const parsed=Number(value);
+    milliseconds=parsed>1_000_000_000_000?parsed:parsed>1_000_000_000?parsed*1000:now+parsed*1000;
+  }else if(/^(?:\\d+(?:\\.\\d+)?(?:ms|[dhms]))+$/.test(value)){
+    const units:Record<string,number>={d:86_400_000,h:3_600_000,m:60_000,s:1000,ms:1};
+    milliseconds=now;
+    for(const part of value.matchAll(/(\\d+(?:\\.\\d+)?)(ms|[dhms])/g))milliseconds+=Number(part[1])*units[part[2]];
+  }else if(/^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:\\d{2})$/.test(value)){
+    milliseconds=Date.parse(value);
+  }else return null;
+  const date=new Date(milliseconds);
+  return Number.isFinite(date.getTime())?date.toISOString():null;
+}
+export function inferQuotaPoolKey(platform:string,modelId?:string|null):string {
+  const model=modelId?.trim()??"";
+  const pools:Record<string,string>={
+    google:"google::project",groq:"groq::account",cerebras:"cerebras::shared",
+    sail:"sail::monthly-credit",aclide:"aclide::monthly-credit",speka:"speka::monthly-credit",
+    nabh:"nabh::monthly-credit",zro:"zro::daily-free",novai:"novai::daily-free",
+    varosity:"varosity::account-credit",gradium:"gradium::monthly-credit",rime:"rime::monthly-credit",
+    typecast:"typecast::monthly-credit",cartesia:"cartesia::monthly-credit",silvr:"silvr::daily-free",
+    stackbilt:"stackbilt::monthly-images",toshiv:"toshiv::monthly-images",
+    replicavox:"replicavox::monthly-characters",freetts:"freetts::monthly-characters",
+    voidai:"voidai::daily-credits",freeinference:"freeinference::daily-free",
+    freemodel:"freemodel::account-free",apinex:"apinex::daily-free",
+    iteracompute:"iteracompute::monthly-free",plugsky:"plugsky::fair-use",
+    inferbase:"inferbase::managed-free",simplellm:"simplellm::free",
+    experiential:"experiential::monthly-credit",router9:"router9::monthly-credit",
+    septor:"septor::daily-free",clod:"clod::daily-free",speechify:"speechify::monthly-characters",
+    roboflow:"roboflow::monthly-credits",blaze:"blaze::daily-free",lucidity:"lucidity::daily-free",
+    airforce:"airforce::daily-free",dreamprompting:"dreamprompting::daily-free",
+    waterfall:"waterfall::community-free",bai:"bai::promo",radeon:"radeon::daily-free",
+    sambanova:"sambanova::shared",nvidia:"nvidia::credit-pool",mistral:"mistral::experiment-pool",
+    cohere:"cohere::trial-pool",cloudflare:"cloudflare::account",zhipu:"zhipu::account",
+    ollama:"ollama::cloud",kilo:"kilo::anonymous",pollinations:"pollinations::account",
+    llm7:"llm7::anonymous",aihorde:"aihorde::anonymous",huggingface:"huggingface::router",
+    opencode:"opencode::promo",routeway:"routeway::free",bazaarlink:"bazaarlink::free",
+    ainative:"ainative::account",aion:"aion::free",requesty:"requesty::free",
+    navy:"navy::free",nara:"nara::free",sealion:"sealion::free",
+    orcarouter:"orcarouter::free",unorouter:"unorouter::free",xkiro:"xkiro::free",
+    anyapi:"anyapi::free",powertokens:"powertokens::account",puter:"puter::account",
+    cheapllm:"cheapllm::account",llmkiwi:"llmkiwi::account",
+    modelscope:"modelscope::account",modelscopeintl:"modelscopeintl::account",
+    gonkabroker:"gonkabroker::monthly-free",nagaai:"nagaai::daily-free"
+  };
+  if(platform==="openrouter")return model.endsWith(":free")?"openrouter::free":"openrouter::account";
+  if(platform==="electronhub")return model.endsWith(":free")?"electronhub::daily-free":"electronhub::weekly-credit";
+  if(["meganova","munito","pinecone"].includes(platform))return platform+"::"+(model||"unknown");
+  return pools[platform]??(model?platform+"::"+model:platform+"::account");
 }
 export type QuotaObservation={metric:QuotaMetric;limit:number|null;remaining:number|null;resetAt:string|null;source:"header"|"error_body";statusCode:number;observedAt:string;confidence:number;notes:string|null};
 export function parseProviderQuotaHeaders(platform:string,response:Response):QuotaObservation[] {
@@ -52,10 +100,10 @@ export function parseProviderQuotaHeaders(platform:string,response:Response):Quo
   }
   return observations;
 }
-export async function recordProviderQuota(env:{DB:D1Database},provider:{id:number;platform_id:string;name:string},response:Response):Promise<void>{
+export async function recordProviderQuota(env:{DB:D1Database},provider:{id:number;platform_id:string;name:string;model?:string},response:Response):Promise<void>{
   const rows=parseProviderQuotaHeaders(provider.platform_id,response);
   for(const row of rows){
-    const pool=provider.platform_id+"::account";
+    const pool=inferQuotaPoolKey(provider.platform_id,provider.model);
     await env.DB.prepare(`INSERT INTO provider_quota_state (provider_id,platform_id,quota_pool_key,metric,limit_value,remaining_value,reset_at,source,confidence,status_code,notes,observed_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(provider_id,quota_pool_key,metric) DO UPDATE SET
