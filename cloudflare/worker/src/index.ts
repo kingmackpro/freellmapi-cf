@@ -9,6 +9,7 @@ import { buildChatBodyFromAnthropic, createAnthropicResponse } from "./anthropic
 import { buildChatBodyFromOllama, createOllamaResponse } from "./ollama-compat.js";
 import { buildChatBodyFromResponses, createResponsesResponse } from "./responses-compat.js";
 import { fetchVerifiedCatalogPreview } from "./catalog-verification.js";
+import { recordProviderQuota } from "./provider-quota.js";
 
 export interface Env {
   DB: D1Database;
@@ -648,6 +649,12 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     }).sort((a,b)=>a.name.localeCompare(b.name));
     return json({providers,summary:{total:providers.length,configured:providers.filter(p=>p.configured).length,unconfigured:providers.filter(p=>!p.configured).length}});
   }
+  if (url.pathname === "/api/quota" && request.method === "GET") {
+    if (!(await requireAdmin(request, env))) return error("Admin authentication required",401,"authentication_error");
+    const rows=await env.DB.prepare("SELECT s.provider_id,s.platform_id,p.name AS provider_name,s.quota_pool_key,s.metric,s.limit_value,s.remaining_value,s.reset_at,s.source,s.confidence,s.status_code,s.notes,s.observed_at FROM provider_quota_state s LEFT JOIN providers p ON p.id=s.provider_id ORDER BY s.platform_id,p.name,s.metric").all();
+    const summary=await env.DB.prepare("SELECT platform_id,COUNT(*) AS metrics,MAX(observed_at) AS last_observed FROM provider_quota_state GROUP BY platform_id ORDER BY platform_id").all();
+    return json({data:rows.results,summary:summary.results,generatedAt:new Date().toISOString()});
+  }
   if (url.pathname === "/api/health" && request.method === "GET") {
     if (!(await requireAdmin(request, env))) return error("Admin authentication required",401,"authentication_error");
     const rows=await env.DB.prepare("SELECT platform_id,COUNT(*) AS total_keys,SUM(CASE WHEN enabled=1 THEN 1 ELSE 0 END) AS enabled_keys,SUM(CASE WHEN status='healthy' THEN 1 ELSE 0 END) AS healthy_keys,SUM(CASE WHEN status='invalid' THEN 1 ELSE 0 END) AS invalid_keys,SUM(CASE WHEN status='rate_limited' THEN 1 ELSE 0 END) AS rate_limited_keys,SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) AS error_keys,SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END) AS unknown_keys FROM provider_keys GROUP BY platform_id").all<{platform_id:string;total_keys:number;enabled_keys:number;healthy_keys:number;invalid_keys:number;rate_limited_keys:number;error_keys:number;unknown_keys:number}>();
@@ -1242,8 +1249,10 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
 
       if (upstream.ok) {
         await clearProviderCooldown(env, provider.id);
+        try { await recordProviderQuota(env, provider, upstream); } catch (cause) { console.warn("[quota] observation write failed", cause instanceof Error ? cause.message : "unknown"); }
         return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
       }
+      try { await recordProviderQuota(env, provider, upstream); } catch (cause) { console.warn("[quota] observation write failed", cause instanceof Error ? cause.message : "unknown"); }
 
       if (!shouldFallbackToNextProvider(upstream.status)) {
         // Preserve the complete upstream error envelope and useful headers for
