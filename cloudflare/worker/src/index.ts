@@ -352,7 +352,7 @@ async function probeProviderKey(env: Env, row: {id:number;platform_id:string;key
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),10_000);
   try{
-    const response=await fetch(config.baseUrl.replace(/\\/+$/,"")+"/models",{
+    const response=await fetch(config.baseUrl.replace(/\/+$/,"")+"/models",{
       method:"GET",headers:{authorization:"Bearer "+key,accept:"application/json"},signal:controller.signal,redirect:"error",
     });
     const latencyMs=Date.now()-started;
