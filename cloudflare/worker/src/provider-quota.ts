@@ -140,10 +140,19 @@ export async function providerQuotaBlocked(
     metric: QuotaMetric; remaining_value: number; reset_at: string | null;
     confidence: number; status_code: number | null; observed_at: string;
   }>();
+  // The query is newest-first. Only the newest observation for each metric
+  // is authoritative; otherwise an old exhausted row could override a later
+  // successful response that reported quota remaining.
+  const seenMetrics = new Set<QuotaMetric>();
   for (const row of rows.results) {
+    if (seenMetrics.has(row.metric)) continue;
+    seenMetrics.add(row.metric);
     const reset = row.reset_at ? Date.parse(row.reset_at) : NaN;
     if (Number.isFinite(reset) && reset <= now) continue;
-    const fresh = now - Date.parse(row.observed_at.replace(" ", "T") + (row.observed_at.endsWith("Z") ? "" : "Z")) <= 60 * 60 * 1000;
+    const observedAt = Date.parse(row.observed_at.includes("T")
+      ? row.observed_at
+      : row.observed_at.replace(" ", "T") + "Z");
+    const fresh = Number.isFinite(observedAt) && now >= observedAt && now - observedAt <= 60 * 60 * 1000;
     const credible = row.confidence >= 0.5 && fresh;
     const exhausted = row.remaining_value <= 0 || row.status_code === 402 || row.status_code === 429;
     if (!credible || !exhausted) continue;
