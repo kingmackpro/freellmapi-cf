@@ -136,10 +136,13 @@ const CLIENT_RATE_WINDOW_MS = 60_000;
 const DEFAULT_CLIENT_RPM_LIMIT = 120;
 
 async function consumeClientApiRequest(token: string, env: Env): Promise<Response | null> {
+  const saved = await env.DB.prepare("SELECT value FROM worker_settings WHERE name='proxy_rate_limit_rpm'").first<{value:string}>();
   const configured = Number(env.CLIENT_RPM_LIMIT);
-  const limit = Number.isSafeInteger(configured) && configured >= 1 && configured <= 10_000
+  const defaultLimit = Number.isSafeInteger(configured) && configured >= 1 && configured <= 10_000
     ? configured
     : DEFAULT_CLIENT_RPM_LIMIT;
+  const limit = saved ? Number(saved.value) : defaultLimit;
+  if (!Number.isSafeInteger(limit) || limit < 0 || limit > 1_000_000 || limit === 0) return null;
   const now = Date.now();
   const keyHash = await sha256("client-api-rate:" + token);
   const row = await env.DB.prepare(`
@@ -388,6 +391,27 @@ async function bootstrapRoute(request: Request, env: Env, url: URL): Promise<Res
     if (!(await requireAdmin(request, env))) return error("Dashboard authentication required", 401, "authentication_error");
     try { return json({ apiKey: await regenerateUnifiedApiKey(env) }); }
     catch (cause) { return error(cause instanceof Error ? cause.message : "Could not regenerate unified API key", 500, "server_error"); }
+  }
+
+  if (url.pathname === "/api/settings/rate-limit" && (request.method === "GET" || request.method === "PUT")) {
+    if (!(await requireAdmin(request, env))) return error("Dashboard authentication required", 401, "authentication_error");
+    const configured = Number(env.CLIENT_RPM_LIMIT);
+    const defaultRpm = Number.isSafeInteger(configured) && configured >= 1 && configured <= 10_000 ? configured : DEFAULT_CLIENT_RPM_LIMIT;
+    if (request.method === "GET") {
+      const saved = await env.DB.prepare("SELECT value FROM worker_settings WHERE name='proxy_rate_limit_rpm'").first<{value:string}>();
+      return json({ rpm: saved ? Number(saved.value) : null, defaultRpm });
+    }
+    let body: { rpm?: unknown };
+    try { body = await request.json() as {rpm?:unknown}; } catch { return error("Request body must be valid JSON"); }
+    if (!(body.rpm === null || (typeof body.rpm === "number" && Number.isSafeInteger(body.rpm) && body.rpm >= 0 && body.rpm <= 1_000_000))) {
+      return error("Enter a whole number from 0 to 1000000, or null to use the default.");
+    }
+    if (body.rpm === null) {
+      await env.DB.prepare("DELETE FROM worker_settings WHERE name='proxy_rate_limit_rpm'").run();
+    } else {
+      await env.DB.prepare("INSERT INTO worker_settings(name,value) VALUES('proxy_rate_limit_rpm',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(String(body.rpm)).run();
+    }
+    return json({ rpm: body.rpm, defaultRpm });
   }
   if (url.pathname === "/api/auth/setup" && request.method === "POST") {
     const existing = await env.DB.prepare("SELECT id FROM dashboard_admins WHERE id = 1").first();
