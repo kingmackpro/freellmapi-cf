@@ -79,6 +79,18 @@ export function inferQuotaPoolKey(platform:string,modelId?:string|null):string {
   if(["meganova","munito","pinecone"].includes(platform))return platform+"::"+(model||"unknown");
   return pools[platform]??(model?platform+"::"+model:platform+"::account");
 }
+// Account/project-level quota pools can span multiple configured provider rows.
+const SHARED_POOL_PLATFORMS = new Set([
+  "stackbilt","varosity","rime","typecast","cartesia","silvr","freetts","replicavox",
+  "freemodel","apinex","iteracompute","aclide","speka","roboflow","plugsky",
+  "inferbase","simplellm","electronhub","experiential","router9","septor","clod",
+  "speechify","blaze","lucidity","airforce","dreamprompting","waterfall","gonkabroker",
+  "nagaai","openrouter","google","groq","cerebras","sail","bai","radeon","sambanova",
+  "nvidia","mistral","cohere","cloudflare","zhipu","ollama","kilo","pollinations",
+  "llm7","huggingface","opencode","routeway","bazaarlink","ainative","aion",
+  "requesty","navy","nara","sealion","orcarouter","unorouter","xkiro","anyapi",
+  "powertokens","cheapllm","llmkiwi","puter","modelscope","modelscopeintl","aihorde"
+]);
 export type QuotaObservation={metric:QuotaMetric;limit:number|null;remaining:number|null;resetAt:string|null;source:"header"|"error_body";statusCode:number;observedAt:string;confidence:number;notes:string|null};
 export function parseProviderQuotaHeaders(platform:string,response:Response):QuotaObservation[] {
   const specs=HEADER_SPECS[platform]||[];
@@ -107,11 +119,14 @@ export async function recordProviderQuota(env:{DB:D1Database},provider:{id:numbe
     await env.DB.prepare(`INSERT INTO provider_quota_state (provider_id,platform_id,quota_pool_key,metric,limit_value,remaining_value,reset_at,source,confidence,status_code,notes,observed_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(provider_id,quota_pool_key,metric) DO UPDATE SET
-      limit_value=COALESCE(excluded.limit_value,provider_quota_state.limit_value),
-      remaining_value=COALESCE(excluded.remaining_value,provider_quota_state.remaining_value),
-      reset_at=COALESCE(excluded.reset_at,provider_quota_state.reset_at),
+      limit_value=excluded.limit_value,
+      remaining_value=excluded.remaining_value,
+      reset_at=excluded.reset_at,
       source=excluded.source,confidence=excluded.confidence,status_code=excluded.status_code,
-      notes=excluded.notes,observed_at=excluded.observed_at`)
+      notes=excluded.notes,observed_at=excluded.observed_at
+      WHERE excluded.remaining_value IS NOT NULL
+        AND (provider_quota_state.remaining_value IS NULL
+          OR excluded.observed_at >= provider_quota_state.observed_at)`)
       .bind(provider.id,provider.platform_id,pool,row.metric,row.limit,row.remaining,row.resetAt,row.source,row.confidence,row.statusCode,row.notes,row.observedAt).run();
     await env.DB.prepare(`INSERT INTO provider_quota_history (provider_id,platform_id,quota_pool_key,metric,limit_value,remaining_value,reset_at,source,confidence,status_code,notes,observed_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
@@ -133,10 +148,11 @@ export async function providerQuotaBlocked(
   const rows = await env.DB.prepare(`
     SELECT metric, remaining_value, reset_at, confidence, status_code, observed_at
     FROM provider_quota_state
-    WHERE provider_id = ? AND quota_pool_key = ?
+    WHERE quota_pool_key = ?
       AND remaining_value IS NOT NULL
+      AND (provider_id = ? OR (? = 1 AND platform_id = ?))
     ORDER BY observed_at DESC
-  `).bind(provider.id, pool).all<{
+  `).bind(pool, provider.id, SHARED_POOL_PLATFORMS.has(provider.platform_id) ? 1 : 0, provider.platform_id).all<{
     metric: QuotaMetric; remaining_value: number; reset_at: string | null;
     confidence: number; status_code: number | null; observed_at: string;
   }>();
