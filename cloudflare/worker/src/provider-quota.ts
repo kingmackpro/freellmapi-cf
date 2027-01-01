@@ -108,7 +108,10 @@ export function parseProviderQuotaHeaders(platform:string,response:Response):Quo
   }
   if((response.status===429||response.status===402)&&!observations.some(x=>x.remaining!==null)){
     const retry=response.headers.get("retry-after");
-    observations.push({metric:"requests",limit:null,remaining:0,resetAt:retry?parseReset(String(Date.now()/1000+Number(retry))):null,source:"error_body",statusCode:response.status,observedAt:new Date().toISOString(),confidence:0.55,notes:response.status===402?"provider reported payment or credit exhaustion":"provider rate limited request"});
+    const retryAt=retry ? (/^\\d+(?:\\.\\d+)?$/.test(retry.trim())
+      ? parseReset(String(Date.now()/1000+Number(retry)))
+      : parseReset(retry)) : null;
+    observations.push({metric:"requests",limit:null,remaining:0,resetAt:retryAt,source:"error_body",statusCode:response.status,observedAt:new Date().toISOString(),confidence:0.55,notes:response.status===402?"provider reported payment or credit exhaustion":"provider rate limited request"});
   }
   return observations;
 }
