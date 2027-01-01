@@ -9,7 +9,7 @@ import { buildChatBodyFromAnthropic, createAnthropicResponse } from "./anthropic
 import { buildChatBodyFromOllama, createOllamaResponse } from "./ollama-compat.js";
 import { buildChatBodyFromResponses, createResponsesResponse } from "./responses-compat.js";
 import { fetchVerifiedCatalogPreview } from "./catalog-verification.js";
-import { recordProviderQuota } from "./provider-quota.js";
+import { recordProviderQuota, providerQuotaBlocked } from "./provider-quota.js";
 import { recordRequest, handleAnalytics } from "./analytics.js";
 
 export interface Env {
@@ -1090,6 +1090,14 @@ async function createEmbeddings(request: Request, env: Env): Promise<Response> {
   let skippedCooldowns = 0;
   let earliestCooldown: number | null = null;
   for (const provider of results) {
+    const quota = await providerQuotaBlocked(env, provider);
+    if (quota.blocked) {
+      failures.push(`${provider.name}: provider ${quota.metric ?? "quota"} exhausted`);
+      skippedCooldowns++;
+      const until = Date.now() + (quota.retryAfterSeconds ?? 60) * 1000;
+      earliestCooldown = earliestCooldown === null ? until : Math.min(earliestCooldown, until);
+      continue;
+    }
     const cooldownUntil = await providerCooldownUntil(env, provider.id);
     if (cooldownUntil !== null && cooldownUntil > Date.now()) {
       skippedCooldowns++;
@@ -1156,6 +1164,14 @@ async function createModeration(request: Request, env: Env): Promise<Response> {
   let skippedCooldowns = 0;
   let earliestCooldown: number | null = null;
   for (const provider of results) {
+    const quota = await providerQuotaBlocked(env, provider);
+    if (quota.blocked) {
+      failures.push(`${provider.name}: provider ${quota.metric ?? "quota"} exhausted`);
+      skippedCooldowns++;
+      const until = Date.now() + (quota.retryAfterSeconds ?? 60) * 1000;
+      earliestCooldown = earliestCooldown === null ? until : Math.min(earliestCooldown, until);
+      continue;
+    }
     const cooldownUntil = await providerCooldownUntil(env, provider.id);
     if (cooldownUntil !== null && cooldownUntil > Date.now()) {
       skippedCooldowns++;
@@ -1228,6 +1244,14 @@ async function chatCompletions(request: Request, env: Env): Promise<Response> {
   let skippedCooldowns = 0;
   let earliestCooldown: number | null = null;
   for (const provider of results) {
+    const quota = await providerQuotaBlocked(env, provider);
+    if (quota.blocked) {
+      failures.push(`${provider.name}: provider ${quota.metric ?? "quota"} exhausted`);
+      skippedCooldowns++;
+      const until = Date.now() + (quota.retryAfterSeconds ?? 60) * 1000;
+      earliestCooldown = earliestCooldown === null ? until : Math.min(earliestCooldown, until);
+      continue;
+    }
     const cooldownUntil = await providerCooldownUntil(env, provider.id);
     if (cooldownUntil !== null && cooldownUntil > Date.now()) {
       skippedCooldowns++;
