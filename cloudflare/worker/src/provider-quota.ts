@@ -118,3 +118,37 @@ export async function recordProviderQuota(env:{DB:D1Database},provider:{id:numbe
       .bind(provider.id,provider.platform_id,pool,row.metric,row.limit,row.remaining,row.resetAt,row.source,row.confidence,row.statusCode,row.notes,row.observedAt).run();
   }
 }
+
+/**
+ * Return a reset timestamp only when the latest observation is a credible
+ * exhausted quota. Expired observations are deliberately ignored: a provider
+ * may have replenished its window even if no fresh success response arrived.
+ */
+export async function providerQuotaBlocked(
+  env: { DB: D1Database },
+  provider: { id: number; platform_id: string; model?: string | null },
+  now = Date.now(),
+): Promise<{ blocked: boolean; retryAfterSeconds: number | null; metric: QuotaMetric | null }> {
+  const pool = inferQuotaPoolKey(provider.platform_id, provider.model);
+  const rows = await env.DB.prepare(`
+    SELECT metric, remaining_value, reset_at, confidence, status_code, observed_at
+    FROM provider_quota_state
+    WHERE provider_id = ? AND quota_pool_key = ?
+      AND remaining_value IS NOT NULL
+    ORDER BY observed_at DESC
+  `).bind(provider.id, pool).all<{
+    metric: QuotaMetric; remaining_value: number; reset_at: string | null;
+    confidence: number; status_code: number | null; observed_at: string;
+  }>();
+  for (const row of rows.results) {
+    const reset = row.reset_at ? Date.parse(row.reset_at) : NaN;
+    if (Number.isFinite(reset) && reset <= now) continue;
+    const fresh = now - Date.parse(row.observed_at.replace(" ", "T") + (row.observed_at.endsWith("Z") ? "" : "Z")) <= 60 * 60 * 1000;
+    const credible = row.confidence >= 0.5 && fresh;
+    const exhausted = row.remaining_value <= 0 || row.status_code === 402 || row.status_code === 429;
+    if (!credible || !exhausted) continue;
+    const retryAfterSeconds = Number.isFinite(reset) ? Math.max(1, Math.ceil((reset - now) / 1000)) : 60;
+    return { blocked: true, retryAfterSeconds, metric: row.metric };
+  }
+  return { blocked: false, retryAfterSeconds: null, metric: null };
+}
