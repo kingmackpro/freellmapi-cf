@@ -1142,6 +1142,7 @@ async function createEmbeddings(request: Request, env: Env): Promise<Response> {
         body: JSON.stringify(upstreamBody),
         signal: request.signal,
       }, 30_000);
+      try { await recordProviderQuota(env, provider, upstream); } catch (cause) { console.warn("[quota] observation write failed", cause instanceof Error ? cause.message : "unknown"); }
       if (upstream.ok) {
         await clearProviderCooldown(env, provider.id);
         return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
@@ -1214,6 +1215,7 @@ async function createModeration(request: Request, env: Env): Promise<Response> {
         },
         30_000,
       );
+      try { await recordProviderQuota(env, provider, upstream); } catch (cause) { console.warn("[quota] observation write failed", cause instanceof Error ? cause.message : "unknown"); }
       if (upstream.ok) {
         await clearProviderCooldown(env, provider.id);
         return createOpenAICompatibleResponse(upstream, provider.name, provider.model, CORS_HEADERS);
